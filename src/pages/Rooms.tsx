@@ -3,6 +3,7 @@ import { Select } from '../components/Select'
 import { Badge, Button, Confirm, Empty, Icon, Menu, MenuItem, Modal, Notice, toast } from '../components/ui'
 import { deleteRoom, logActivity, saveRoom, uid, useStore } from '../lib/store'
 import { deleteFile, getFile, putFile } from '../lib/files'
+import { isCloud } from '../lib/store'
 import { bytes, date, download, relative } from '../lib/format'
 import { navigate } from '../lib/router'
 import { ROOM_FOLDERS, type DataRoom, type RoomFile, type RoomFolder } from '../lib/types'
@@ -19,7 +20,7 @@ export function RoomsPage() {
         <div><h1>Data rooms</h1><div className="page-head__sub">Organise diligence documents by folder for each fundraising round.</div></div>
         <div className="page-head__actions"><Button variant="primary" icon="Plus" onClick={() => setCreating(true)}>New data room</Button></div>
       </div>
-      <Notice tone="warning" icon="Lock"><strong>Files stay in this browser.</strong> External share links, per-file permissions, view tracking and watermarking need private cloud storage and a server, so they aren’t offered yet.</Notice>
+      <Notice tone="warning" icon="Lock">{isCloud() ? <><strong>Files are private to your account.</strong> Only you can open them. External share links, per-file permissions, view tracking and watermarking aren’t offered yet.</> : <><strong>Files stay in this browser.</strong> External share links, per-file permissions, view tracking and watermarking need private cloud storage and a server, so they aren’t offered yet.</>}</Notice>
       <div style={{ marginTop: 14 }}>
         {rooms.length === 0 ? <div className="card"><Empty icon="DataRoom" title="No data rooms yet" action={<Button variant="primary" icon="Plus" onClick={() => setCreating(true)}>New data room</Button>}>Create one for your round and add company, financial and legal documents.</Empty></div> : (
           <div className="grid grid-3">
@@ -78,7 +79,7 @@ export function RoomDetail({ id }: { id: string }) {
       if (BLOCKED.test(f.name)) { rejected.push(`${f.name} (file type not allowed)`); continue }
       if (f.size > MAX) { rejected.push(`${f.name} (over 25 MB)`); continue }
       const rec: RoomFile = { id: uid('file'), name: f.name, folder: target, size: f.size, mime: f.type || 'application/octet-stream', uploadedAt: new Date().toISOString() }
-      try { await putFile(rec.id, f); added.push(rec) } catch { rejected.push(`${f.name} (browser storage full)`) }
+      try { await putFile(rec.id, f); added.push(rec) } catch { rejected.push(`${f.name} (${isCloud() ? 'upload failed' : 'browser storage full'})`) }
     }
     if (added.length) { saveRoom({ ...room, files: [...room.files, ...added] }); logActivity('dataroom', `Uploaded ${added.length} file${added.length > 1 ? 's' : ''} to “${room.name}”`, `#/data-rooms/${room.id}`) }
     setBusy(false)
@@ -89,7 +90,7 @@ export function RoomDetail({ id }: { id: string }) {
   const removeFile = async (f: RoomFile) => { await deleteFile(f.id).catch(() => undefined); saveRoom({ ...room, files: room.files.filter((x) => x.id !== f.id) }); toast('File deleted') }
   const get = async (f: RoomFile) => {
     const blob = await getFile(f.id).catch(() => undefined)
-    if (!blob) { toast('File contents are missing from this browser', 'error'); return }
+    if (!blob) { toast(isCloud() ? 'That file couldn’t be downloaded. Check your connection and try again' : 'File contents are missing from this browser', 'error'); return }
     download(f.name, blob)
   }
   const files = room.files.filter((f) => folder === 'All' || f.folder === folder)
@@ -98,7 +99,7 @@ export function RoomDetail({ id }: { id: string }) {
     <div className="page page--wide">
       <div className="page-head">
         <button className="back" aria-label="Back to data rooms" onClick={() => navigate('/data-rooms')}><Icon name="ChevronLeft" /></button>
-        <div><h1>{room.name}</h1><div className="page-head__sub">{room.files.length} files · {bytes(room.files.reduce((n, f) => n + f.size, 0))} · private to this browser</div></div>
+        <div><h1>{room.name}</h1><div className="page-head__sub">{room.files.length} files · {bytes(room.files.reduce((n, f) => n + f.size, 0))} · {isCloud() ? 'private to your account' : 'private to this browser'}</div></div>
         <div className="page-head__actions">
           <Button icon="Link" disabled title="Needs cloud storage and a server">Share link · not available</Button>
           <Button variant="primary" icon="Upload" loading={busy} onClick={() => input.current?.click()}>Upload to {target}</Button>
@@ -153,8 +154,8 @@ export function RoomDetail({ id }: { id: string }) {
       </div>
       {editing && <RoomModal room={room} onClose={() => setEditing(false)} />}
       {rename && <RenameModal file={rename} onClose={() => setRename(null)} onSave={(name) => { patchFile(rename.id, { name }); toast('Renamed') }} />}
-      {confirm === 'room' && <Confirm title={`Delete “${room.name}”?`} onClose={() => setConfirm(null)} onConfirm={async () => { await Promise.all(room.files.map((f) => deleteFile(f.id).catch(() => undefined))); deleteRoom(room.id); toast('Data room deleted'); navigate('/data-rooms') }}>All {room.files.length} files will be permanently removed from this browser. This can’t be undone.</Confirm>}
-      {confirm && confirm !== 'room' && <Confirm title={`Delete ${confirm.name}?`} onClose={() => setConfirm(null)} onConfirm={() => removeFile(confirm)}>The file will be permanently removed from this browser.</Confirm>}
+      {confirm === 'room' && <Confirm title={`Delete “${room.name}”?`} onClose={() => setConfirm(null)} onConfirm={async () => { await Promise.all(room.files.map((f) => deleteFile(f.id).catch(() => undefined))); deleteRoom(room.id); toast('Data room deleted'); navigate('/data-rooms') }}>All {room.files.length} files will be permanently deleted. This can’t be undone.</Confirm>}
+      {confirm && confirm !== 'room' && <Confirm title={`Delete ${confirm.name}?`} onClose={() => setConfirm(null)} onConfirm={() => removeFile(confirm)}>The file will be permanently deleted.</Confirm>}
     </div>
   )
 }

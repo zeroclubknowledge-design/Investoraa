@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { Icon, Menu, MenuItem, toast } from './ui'
 import { AddBusinessModal } from './AddBusiness'
 import type { IconName } from './icons.generated'
-import { switchBusiness, useBusinesses, useStore } from '../lib/store'
+import { flushNow, switchBusiness, useBusinesses, useStore, useSync } from '../lib/store'
+import { signOut, useAuth } from '../lib/auth'
 import { navigate, type Route } from '../lib/router'
 import { initials } from '../lib/format'
 
@@ -14,6 +15,9 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate: () =>
   const openTasks = useStore((s) => s.tasks.filter((t) => !t.done).length)
   const businesses = useBusinesses()
   const [adding, setAdding] = useState(false)
+  const auth = useAuth()
+  const user = auth.status === 'ready' ? auth.user : null
+  const sync = useSync()
   const p0 = route.path[0]
   const tab = route.query.get('tab') ?? 'investors'
 
@@ -107,10 +111,33 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate: () =>
       <div className="sidebar__spacer" />
       <div className="demo-pill"><strong>Demo workspace</strong>Search records are fictional samples until an investor data provider is connected.</div>
       <div className="nav-group">{bottom.map(link)}</div>
-      <div className="account">
-        <span className="account__avatar" aria-hidden>{initials(profile?.ownerName || 'You')}</span>
-        <span className="account__name">{profile?.ownerName || 'You'}</span>
-      </div>
+      {user ? (
+        <Menu align="left" width={232} trigger={({ toggle, ref, open }) => (
+          <button ref={ref} className="account account--btn" onClick={toggle} aria-haspopup="menu" aria-expanded={open} aria-label={`Account: ${user.email}`}>
+            <span className="account__avatar" aria-hidden>{initials(profile?.ownerName || user.email || 'You')}</span>
+            <span className="account__name">{profile?.ownerName || user.email}</span>
+            <span className={`sync-dot sync-dot--${sync}`} title={sync === 'error' ? 'Changes not saved' : sync === 'saving' ? 'Saving…' : 'All changes saved'} />
+          </button>
+        )}>
+          {(close) => (
+            <>
+              <div className="menu__label" style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 500 }}>{user.email}</div>
+              <div className={`sync-line sync-line--${sync}`}>
+                <Icon name={sync === 'error' ? 'Danger' : sync === 'saving' ? 'Refresh' : 'Check'} size={14} />
+                {sync === 'error' ? 'Changes not saved' : sync === 'saving' ? 'Saving…' : 'All changes saved'}
+              </div>
+              {sync === 'error' && <MenuItem icon="Refresh" onClick={() => { close(); void flushNow().then(() => toast('Saved')) }}>Retry saving</MenuItem>}
+              <div className="menu__sep" />
+              <MenuItem icon="Logout" onClick={() => { close(); void signOut() }}>Sign out</MenuItem>
+            </>
+          )}
+        </Menu>
+      ) : (
+        <div className="account">
+          <span className="account__avatar" aria-hidden>{initials(profile?.ownerName || 'You')}</span>
+          <span className="account__name">{profile?.ownerName || 'You'}</span>
+        </div>
+      )}
     </nav>
   )
 }

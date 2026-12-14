@@ -3,6 +3,8 @@ import { Select } from '../components/Select'
 import { Badge, Button, Confirm, Icon, Notice, toast } from '../components/ui'
 import { deleteActiveBusiness, getState, saveProfile, useBusinesses, useStore } from '../lib/store'
 import { deleteFile } from '../lib/files'
+import { accountName, getAuth } from '../lib/auth'
+import { isCloud } from '../lib/store'
 import { download } from '../lib/format'
 import type { Route } from '../lib/router'
 import { SECTORS, STAGES, type CompanyProfile, type Sector, type Stage } from '../lib/types'
@@ -65,7 +67,7 @@ export const blankProfile = (): CompanyProfile => ({
 // ================= Onboarding =================
 export function Onboarding() {
   const [step, setStep] = useState<1 | 2>(1)
-  const [draft, setDraft] = useState<CompanyProfile>(blankProfile())
+  const [draft, setDraft] = useState<CompanyProfile>(() => { const a = getAuth(); return { ...blankProfile(), ownerName: a.status === 'ready' ? accountName(a.user) : '' } })
   return (
     <div className="onboard">
       <div className="onboard__brand">
@@ -81,7 +83,7 @@ export function Onboarding() {
           <div className="steps" aria-hidden><i data-on="true" /><i data-on={step === 2} /></div>
           <p className="muted">Step {step} of 2</p>
           <h2 style={{ fontSize: 22, margin: '4px 0 6px' }}>{step === 1 ? 'Create your workspace' : 'Tell us about the raise'}</h2>
-          <p className="muted" style={{ marginBottom: 18 }}>{step === 1 ? 'Saved in this browser. Accounts and team sign-in need the auth backend (not connected yet).' : 'Every field is optional — you can finish it later in Settings.'}</p>
+          <p className="muted" style={{ marginBottom: 18 }}>{step === 1 ? (isCloud() ? 'Saved to your account, so it’s there on any device you sign in from.' : 'Saved in this browser only (accounts aren’t configured on this copy).') : 'Every field is optional — you can finish it later in Settings.'}</p>
           {step === 1 ? (
             <StepOne initial={draft} onNext={(p) => { setDraft(p); setStep(2) }} />
           ) : (
@@ -148,13 +150,13 @@ export function SettingsPage({ route }: { route: Route }) {
             <thead><tr><th>Member</th><th>Role</th><th>Status</th></tr></thead>
             <tbody><tr style={{ cursor: 'default' }}><td className="col-name">{profile.ownerName}</td><td>Owner</td><td><Badge tone="success" icon="Check">Active</Badge></td></tr></tbody>
           </table>
-          <Notice icon="Users"><strong>Invites need accounts.</strong> Inviting members, roles (owner, admin, member, external viewer) and tenant isolation are enforced by the auth and database backend, which isn’t connected yet.</Notice>
+          <Notice icon="Users"><strong>Team invites aren’t built yet.</strong> {isCloud() ? 'Each person signs in with their own account. Sharing a business with teammates needs team membership, roles (owner, admin, member, external viewer) and invite emails, which come next.' : 'Inviting members, roles (owner, admin, member, external viewer) and tenant isolation need accounts, which aren’t configured on this copy.'}</Notice>
           <div><Button icon="Plus" disabled>Invite member</Button></div>
         </div></div>
       )}
       {section === 'data' && (
         <div className="card"><div className="card__body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <p style={{ color: 'var(--text-2)' }}>{profile.companyName}’s workspace (profile, lists, pipeline, tasks, decks) is stored in this browser’s local storage, and its data-room files in IndexedDB. Each of your businesses keeps its own separate data. Clearing browser data removes it.</p>
+          <p style={{ color: 'var(--text-2)' }}>{isCloud() ? `${profile.companyName}’s workspace (profile, lists, pipeline, tasks, decks) is saved to your Investoraa account, and its data-room files to private cloud storage only you can open. Each of your businesses keeps its own separate data.` : `${profile.companyName}’s workspace (profile, lists, pipeline, tasks, decks) is stored in this browser’s local storage, and its data-room files in IndexedDB. Each of your businesses keeps its own separate data. Clearing browser data removes it.`}</p>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <Button icon="Download" onClick={exportData}>Export {profile.companyName} data (JSON)</Button>
             <Button variant="danger" icon="Trash" onClick={() => setConfirm(true)}>Delete {profile.companyName}</Button>
@@ -166,7 +168,7 @@ export function SettingsPage({ route }: { route: Route }) {
         deleteActiveBusiness().forEach((id) => { deleteFile(id).catch(() => undefined) })
         location.hash = '#/overview'
         if (others.length) toast(`${name} deleted. Switched to ${others[0].name}`)
-      }}>{profile.companyName}’s profile, smartlists, saved searches, pipeline, tasks, decks and data-room files will be permanently deleted from this browser. {others.length ? `Your other ${others.length === 1 ? 'business' : `${others.length} businesses`} (${others.map((b) => b.name).join(', ')}) won’t be touched.` : 'This is your only business, so you’ll go back to setup.'} This can’t be undone.</Confirm>}
+      }}>{profile.companyName}’s profile, smartlists, saved searches, pipeline, tasks, decks and data-room files will be permanently deleted. {others.length ? `Your other ${others.length === 1 ? 'business' : `${others.length} businesses`} (${others.map((b) => b.name).join(', ')}) won’t be touched.` : 'This is your only business, so you’ll go back to setup.'} This can’t be undone.</Confirm>}
     </div>
   )
 }

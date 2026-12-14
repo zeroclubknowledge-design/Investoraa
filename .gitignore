@@ -5,3 +5,6 @@ dist
 # Internal product and brand specs: kept out of the public repo
 Investoraa_Full_Product_PRD.pdf
 Investoraa_Brand_and_UI_Design_PRD.docx
+# Local env files: never committed
+.env.local
+.env.*.local

@@ -13,6 +13,17 @@ npm test           # search, filter, sort and parser tests
 npm run build      # type-check + production build
 ```
 
+## Accounts and cloud saving (Supabase)
+
+When `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are set, people sign in with email and password. Each business is saved as its own row in the `workspaces` table, and data-room files go to a private `data-room` storage bucket. Row-level security means each person can only read and change their own businesses and files. Without those variables the app runs in local mode and saves to the browser.
+
+One-time setup:
+1. In Supabase, open **SQL Editor**, paste `supabase/migrations/0001_workspaces.sql` and run it.
+2. In **Authentication → URL Configuration**, set the Site URL to the deployed address (e.g. your Vercel URL), and add `http://localhost:5180` to Redirect URLs. Confirmation and password-reset emails link back there.
+3. Locally, put the two values in `.env.local` (git-ignored). On Vercel, add them under **Settings → Environment Variables**, then redeploy.
+
+The anon key is designed to be public: the database rules above are what protect the data.
+
 ## What works
 
 - **Onboarding**: create a workspace and company profile (2 steps, validated).

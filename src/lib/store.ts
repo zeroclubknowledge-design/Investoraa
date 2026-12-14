@@ -1,9 +1,9 @@
 /**
  * Workspace store. User-created records (company profile, smartlists, saved
- * searches, pipeline, tasks, decks, data rooms) persist in this browser's
- * localStorage under one versioned key, and file contents in IndexedDB.
- * This is the persistence layer until a database and auth backend are chosen
- * (PRD §17): swap `load`/`save` for API calls without touching the screens.
+ * searches, pipeline, tasks, decks, data rooms) for each business.
+ *  - Cloud mode (signed in with Supabase): one `workspaces` row per business,
+ *    saved shortly after each change. Screens don't know which mode is on.
+ *  - Local mode (no Supabase configured): this browser's localStorage.
  */
 import { useRef, useSyncExternalStore } from 'react'
 import type {
@@ -11,6 +11,7 @@ import type {
   SavedSearch, Smartlist, SmartlistItem, Task, EntityType, Priority,
 } from './types'
 import { findEntity } from './demo-data'
+import { supabase } from './supabase'
 
 export type WorkspaceState = {
   version: 1
@@ -75,7 +76,34 @@ export let saveError: string | null = null
 
 function emit() { listeners.forEach((l) => l()) }
 
-function persist() {
+export function setState(fn: (s: WorkspaceState) => WorkspaceState) {
+  state = fn(state)
+  book = { ...book, workspaces: { ...book.workspaces, [book.activeId]: state } }
+  persist([book.activeId])
+  emit()
+}
+
+// ---------- persistence ----------
+export type SyncStatus = 'local' | 'saved' | 'saving' | 'error'
+let mode: 'local' | 'cloud' = 'local'
+let userId: string | null = null
+let sync: SyncStatus = 'local'
+const dirty = new Set<string>()
+const removed = new Set<string>()
+let timer: ReturnType<typeof setTimeout> | undefined
+let chain: Promise<void> = Promise.resolve()
+const activeKey = (uid: string) => `investoraa.active.${uid}`
+
+function setSync(v: SyncStatus) { if (sync !== v) { sync = v; emit() } }
+export function useSync(): SyncStatus { return useSyncExternalStore(subscribe, () => sync) }
+
+function persist(changed: string[] = []) {
+  if (mode === 'cloud') {
+    try { if (userId) localStorage.setItem(activeKey(userId), book.activeId) } catch { /* ignore */ }
+    changed.forEach((id) => dirty.add(id))
+    if (dirty.size || removed.size) { setSync('saving'); clearTimeout(timer); timer = setTimeout(() => { chain = chain.then(flush) }, 600) }
+    return
+  }
   try {
     localStorage.setItem(KEY, JSON.stringify(book))
     localStorage.removeItem(LEGACY_KEY)
@@ -85,18 +113,95 @@ function persist() {
   }
 }
 
-export function setState(fn: (s: WorkspaceState) => WorkspaceState) {
-  state = fn(state)
-  book = { ...book, workspaces: { ...book.workspaces, [book.activeId]: state } }
-  persist()
+async function flush() {
+  if (!supabase || mode !== 'cloud' || (!dirty.size && !removed.size)) return
+  const ups = [...dirty].filter((id) => book.workspaces[id]?.profile).map((id) => ({ id, position: book.order.indexOf(id), data: book.workspaces[id] }))
+  const dels = [...removed]
+  dirty.clear(); removed.clear()
+  try {
+    if (ups.length) { const { error } = await supabase.from('workspaces').upsert(ups); if (error) throw error }
+    if (dels.length) { const { error } = await supabase.from('workspaces').delete().in('id', dels); if (error) throw error }
+    saveError = null
+    setSync(dirty.size || removed.size ? 'saving' : 'saved')
+  } catch (e) {
+    ups.forEach((u) => { if (!removed.has(u.id)) dirty.add(u.id) })
+    dels.forEach((id) => removed.add(id))
+    saveError = e instanceof Error ? e.message : (e as { message?: string })?.message ?? 'Could not save'
+    setSync('error')
+  }
+}
+
+/** Saves pending changes now (before sign-out, or from a Retry button). */
+export function flushNow(): Promise<void> { clearTimeout(timer); chain = chain.then(flush); return chain }
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', (e) => { if (mode === 'cloud' && (dirty.size || removed.size)) { void flushNow(); e.preventDefault() } })
+}
+
+type Row = { id: string; position: number; data: WorkspaceState }
+
+/**
+ * Signs the store into a Supabase account: loads that user's businesses. If the
+ * account has none yet, businesses created in this browser before signing in
+ * are moved into it. Returns how many were moved.
+ */
+export async function startCloud(uid: string): Promise<{ imported: number; fileIds: string[] }> {
+  if (!supabase) throw new Error('Supabase is not configured')
+  const { data, error } = await supabase.from('workspaces').select('id, position, data').order('position')
+  if (error) throw error
+  mode = 'cloud'; userId = uid; dirty.clear(); removed.clear()
+  let imported = 0
+  let fileIds: string[] = []
+  const rows = (data ?? []) as Row[]
+  if (rows.length) {
+    const workspaces: Record<string, WorkspaceState> = {}
+    rows.forEach((r) => { workspaces[r.id] = { ...initialState(), ...r.data } })
+    const order = rows.map((r) => r.id)
+    let saved: string | null = null
+    try { saved = localStorage.getItem(activeKey(uid)) } catch { /* ignore */ }
+    book = { version: 2, activeId: saved && workspaces[saved] ? saved : order[0], order, workspaces }
+  } else {
+    const local = typeof localStorage === 'undefined' ? freshBook() : loadBook()
+    const keep = local.order.filter((id) => local.workspaces[id]?.profile)
+    if (keep.length) {
+      const workspaces: Record<string, WorkspaceState> = {}
+      keep.forEach((id) => { workspaces[id] = local.workspaces[id] })
+      book = { version: 2, activeId: keep.includes(local.activeId) ? local.activeId : keep[0], order: keep, workspaces }
+      keep.forEach((id) => dirty.add(id))
+      await flushNow()
+      if (sync === 'error') throw new Error(saveError ?? 'Could not copy your businesses to your account')
+      imported = keep.length
+      fileIds = keep.flatMap((id) => workspaces[id].dataRooms.flatMap((r) => r.files.map((f) => f.id)))
+      try { localStorage.removeItem(KEY); localStorage.removeItem(LEGACY_KEY) } catch { /* ignore */ }
+    } else {
+      book = freshBook()
+    }
+  }
+  state = book.workspaces[book.activeId]
+  setSync('saved')
+  switchHooks.forEach((f) => f())
+  emit()
+  return { imported, fileIds }
+}
+
+/** Clears the signed-in user's data from memory (after sign-out). */
+export function stopCloud() {
+  clearTimeout(timer); dirty.clear(); removed.clear()
+  userId = null
+  book = freshBook()
+  state = book.workspaces[book.activeId]
+  setSync('saved')
+  switchHooks.forEach((f) => f())
   emit()
 }
+
+export const isCloud = () => mode === 'cloud'
 
 export function getState() { return state }
 export function getBook() { return book }
 
 if (typeof window !== 'undefined') {
-  window.addEventListener('storage', (e) => { if (e.key === KEY) { book = loadBook(); state = book.workspaces[book.activeId]; emit() } })
+  window.addEventListener('storage', (e) => { if (mode === 'local' && e.key === KEY) { book = loadBook(); state = book.workspaces[book.activeId]; emit() } })
 }
 
 // ---------- businesses ----------
@@ -147,6 +252,7 @@ export function addBusiness(profile: CompanyProfile): string {
 export function deleteActiveBusiness(): string[] {
   const gone = book.activeId
   const fileIds = book.workspaces[gone].dataRooms.flatMap((r) => r.files.map((f) => f.id))
+  removed.add(gone); dirty.delete(gone)
   const order = book.order.filter((id) => id !== gone)
   const workspaces = { ...book.workspaces }; delete workspaces[gone]
   if (!order.length) { const f = freshBook(); book = f } else book = { version: 2, activeId: order[0], order, workspaces }

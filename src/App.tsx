@@ -10,6 +10,8 @@ import { PipelinePage } from './pages/Pipeline'
 import { DeckEditor, DecksPage } from './pages/Decks'
 import { RoomDetail, RoomsPage } from './pages/Rooms'
 import { BillingPage, IntegrationsPage, Onboarding, SettingsPage } from './pages/Settings'
+import { AccountLoading, AuthPage, NewPasswordPage } from './pages/Auth'
+import { useAuth } from './lib/auth'
 
 const TITLES: Record<string, string> = {
   overview: 'Overview', tasks: 'Tasks', notifications: 'Notifications', inbox: 'Inbox', search: 'Advanced search', smartlists: 'Smartlists',
@@ -18,6 +20,14 @@ const TITLES: Record<string, string> = {
 }
 
 export default function App() {
+  const auth = useAuth()
+  if (auth.status === 'signed-out') return <><AuthPage notice={auth.notice} /><Toasts /></>
+  if (auth.status === 'recovery') return <><NewPasswordPage /><Toasts /></>
+  if (auth.status === 'checking' || auth.status === 'loading' || auth.status === 'error') return <><AccountLoading auth={auth} /><Toasts /></>
+  return <Shell />
+}
+
+function Shell() {
   const route = useRoute()
   const hasProfile = useStore((s) => !!s.profile)
   const [expanded, setExpanded] = useState(false)
