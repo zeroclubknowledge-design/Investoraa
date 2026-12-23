@@ -1,7 +1,10 @@
-import { useState, type FormEvent } from 'react'
+import { lazy, Suspense, useState, type FormEvent } from 'react'
 import { Button, Icon, Notice } from '../components/ui'
+import { BrandPanel } from '../motion/BrandPanel'
 import { supabase } from '../lib/supabase'
 import { retryLoad, signOut, type AuthState } from '../lib/auth'
+
+const LottieIcon = lazy(() => import('../motion/LottieIcon'))
 
 type Mode = 'sign-in' | 'sign-up' | 'forgot' | 'sent'
 
@@ -16,14 +19,7 @@ const friendly = (m: string) =>
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="onboard">
-      <div className="onboard__brand">
-        <img src="/brand/investoraa-logo-white.png" alt="investoraa" />
-        <div>
-          <h1>Discover capital. Connect with investors. Raise smarter.</h1>
-          <p>Your businesses, smartlists, pipeline, pitch decks and data rooms, saved to your account and available on any device.</p>
-        </div>
-        <p style={{ fontSize: 13 }}>Investoraa is a research and organisation tool. It isn’t a broker or adviser and doesn’t guarantee introductions or funding.</p>
-      </div>
+      <BrandPanel>Your businesses, smartlists, pipeline, pitch decks and data rooms, saved to your account and available on any device.</BrandPanel>
       <div className="onboard__form"><div style={{ maxWidth: 420, width: '100%' }}>{children}</div></div>
     </div>
   )
@@ -80,7 +76,7 @@ export function AuthPage({ notice }: { notice?: string }) {
   if (mode === 'sent') {
     return (
       <Shell>
-        <div className="auth-icon"><Icon name="Letter" size={22} /></div>
+        <div style={{ height: 88, marginLeft: -10, marginBottom: 8 }}><Suspense fallback={null}><LottieIcon name="mail" /></Suspense></div>
         <h2 className="auth-title">Check your email</h2>
         <p className="muted" style={{ marginBottom: 20 }}>{sentText} The link may take a minute; check spam if you don’t see it.</p>
         <Button icon="ArrowLeft" onClick={() => go('sign-in')}>Back to sign in</Button>

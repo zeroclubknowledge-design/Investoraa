@@ -1,10 +1,12 @@
 import { useState } from 'react'
+import { LayoutGroup, motion } from 'motion/react'
 import { Select } from '../components/Select'
+import { moveStage } from '../motion/celebrate'
 import { Badge, Button, Confirm, Drawer, Empty, Icon, Mono, Notice, toast } from '../components/ui'
 import { TaskModal } from '../components/entity'
 import { PriorityBadge } from './Workspace'
-import { addOpportunityNote, deleteOpportunity, investorName, moveOpportunity, updateOpportunity, useStore } from '../lib/store'
-import { DEMO, findEntity } from '../lib/demo-data'
+import { addOpportunityNote, deleteOpportunity, investorName, updateOpportunity, useStore } from '../lib/store'
+import { findEntity } from '../lib/demo-data'
 import { chequeRange, date, relative, today } from '../lib/format'
 import { navigate } from '../lib/router'
 import { PIPELINE_STAGES, type Investor, type Opportunity, type PipelineStage, type Priority } from '../lib/types'
@@ -45,33 +47,35 @@ export function PipelinePage({ openId }: { openId?: string }) {
       {opps.length === 0 ? (
         <div className="card"><Empty icon="Pipeline" title="Your pipeline is empty" action={<Button variant="primary" onClick={() => navigate('/search?tab=investors')}>Find investors</Button>}>Add investors from Advanced Search or a smartlist. Each one starts in “Researching”.</Empty></div>
       ) : view === 'board' ? (
-        <div className="kanban">
+        <LayoutGroup><motion.div layoutScroll className="kanban">
           {PIPELINE_STAGES.map((stage) => {
             const cards = shown.filter((o) => o.stage === stage)
             return (
               <section key={stage} className="kcol" data-over={over === stage} aria-label={stage}
                 onDragOver={(e) => { e.preventDefault(); setOver(stage) }} onDragLeave={() => setOver((o) => (o === stage ? null : o))}
-                onDrop={(e) => { e.preventDefault(); const id = e.dataTransfer.getData('text/plain'); if (id) { moveOpportunity(id, stage); toast(`Moved to ${stage}`) } setOver(null); setDragging(null) }}>
+                onDrop={(e) => { e.preventDefault(); const id = e.dataTransfer.getData('text/plain'); if (id && moveStage(id, stage)) toast(`Moved to ${stage}`); setOver(null); setDragging(null) }}>
                 <div className="kcol__head">{stage}<Badge>{cards.length}</Badge></div>
                 <div className="kcol__body">
                   {cards.length === 0 && <div className="kcol__empty">Drop here</div>}
                   {cards.map((o) => {
                     const inv = findEntity(o.investorId)?.record as Investor | undefined
                     return (
-                      <button key={o.id} className="kcard" draggable data-dragging={dragging === o.id}
+                      <motion.div key={o.id} layoutId={o.id} layout="position" className="kcard-slot" transition={{ type: 'spring', stiffness: 480, damping: 40 }}>
+                      <button className="kcard" draggable data-dragging={dragging === o.id}
                         onDragStart={(e) => { e.dataTransfer.setData('text/plain', o.id); setDragging(o.id) }} onDragEnd={() => setDragging(null)}
                         onClick={() => open(o.id)} aria-label={`${inv?.name}, ${stage}. Open details`}>
                         <span className="kcard__top">{inv && <Mono id={inv.id} name={inv.name} />}<span>{inv?.name ?? 'Unknown'}</span></span>
                         <span className="kcard__meta"><PriorityBadge p={o.priority} />{inv && <span>{inv.type}</span>}</span>
                         {o.nextAction && <span className="kcard__meta" style={{ color: o.nextActionAt && o.nextActionAt < today() ? 'var(--status-error)' : undefined }}><Icon name="Clock" size={13} />{o.nextAction}{o.nextActionAt && ` · ${date(o.nextActionAt)}`}</span>}
                       </button>
+                      </motion.div>
                     )
                   })}
                 </div>
               </section>
             )
           })}
-        </div>
+        </motion.div></LayoutGroup>
       ) : (
         <div className="table-wrap" style={{ maxHeight: 'none', minHeight: 0 }}>
           <table className="table">
@@ -79,7 +83,7 @@ export function PipelinePage({ openId }: { openId?: string }) {
             <tbody>{shown.map((o) => (
               <tr key={o.id} onClick={() => open(o.id)}>
                 <td className="col-name"><span className="name-cell"><Mono id={o.investorId} name={investorName(o.investorId)} /><span>{investorName(o.investorId)}</span></span></td>
-                <td onClick={(e) => e.stopPropagation()}><Select className="select" style={{ height: 28, width: 170 }} aria-label="Stage" value={o.stage} onChange={(e) => moveOpportunity(o.id, e.target.value as PipelineStage)}>{PIPELINE_STAGES.map((s) => <option key={s}>{s}</option>)}</Select></td>
+                <td onClick={(e) => e.stopPropagation()}><Select className="select" style={{ height: 28, width: 170 }} aria-label="Stage" value={o.stage} onChange={(e) => moveStage(o.id, e.target.value as PipelineStage)}>{PIPELINE_STAGES.map((s) => <option key={s}>{s}</option>)}</Select></td>
                 <td><PriorityBadge p={o.priority} /></td>
                 <td>{o.owner}</td>
                 <td>{o.nextAction ? `${o.nextAction}${o.nextActionAt ? ` · ${date(o.nextActionAt)}` : ''}` : <span className="na">—</span>}</td>
@@ -101,7 +105,7 @@ function OpportunityDrawer({ id, onClose }: { id: string; onClose: () => void })
   const [task, setTask] = useState(false)
   const [confirm, setConfirm] = useState(false)
   if (!o) return <Drawer label="Opportunity" onClose={onClose} head={<h2>Opportunity not found</h2>}><Notice tone="warning" icon="Danger">It may have been removed.</Notice></Drawer>
-  const inv = DEMO.investors.find((i) => i.id === o.investorId)
+  const inv = findEntity(o.investorId)?.record as Investor | undefined
   const patch = (p: Partial<Opportunity>) => updateOpportunity(o.id, p)
   return (
     <>
@@ -113,7 +117,7 @@ function OpportunityDrawer({ id, onClose }: { id: string; onClose: () => void })
           <Button variant="danger" icon="Trash" style={{ marginLeft: 'auto' }} onClick={() => setConfirm(true)}>Remove</Button>
         </>}>
         <div className="form-row">
-          <label className="field"><span>Stage</span><Select className="select" value={o.stage} onChange={(e) => { moveOpportunity(o.id, e.target.value as PipelineStage); toast(`Moved to ${e.target.value}`) }}>{PIPELINE_STAGES.map((s) => <option key={s}>{s}</option>)}</Select></label>
+          <label className="field"><span>Stage</span><Select className="select" value={o.stage} onChange={(e) => { if (moveStage(o.id, e.target.value as PipelineStage)) toast(`Moved to ${e.target.value}`) }}>{PIPELINE_STAGES.map((s) => <option key={s}>{s}</option>)}</Select></label>
           <label className="field"><span>Priority</span><Select className="select" value={o.priority} onChange={(e) => patch({ priority: e.target.value as Priority })}>{['High', 'Medium', 'Low'].map((p) => <option key={p}>{p}</option>)}</Select></label>
         </div>
         <div className="form-row" style={{ marginTop: 12 }}>

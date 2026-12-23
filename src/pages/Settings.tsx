@@ -2,6 +2,9 @@ import { useState, type FormEvent } from 'react'
 import { Select } from '../components/Select'
 import { Badge, Button, Confirm, Icon, Notice, toast } from '../components/ui'
 import { deleteActiveBusiness, getState, saveProfile, useBusinesses, useStore } from '../lib/store'
+import { motion } from 'motion/react'
+import { BrandPanel } from '../motion/BrandPanel'
+import { Reveal } from '../motion/Reveal'
 import { deleteFile } from '../lib/files'
 import { accountName, getAuth } from '../lib/auth'
 import { isCloud } from '../lib/store'
@@ -70,16 +73,9 @@ export function Onboarding() {
   const [draft, setDraft] = useState<CompanyProfile>(() => { const a = getAuth(); return { ...blankProfile(), ownerName: a.status === 'ready' ? accountName(a.user) : '' } })
   return (
     <div className="onboard">
-      <div className="onboard__brand">
-        <img src="/brand/investoraa-logo-white.png" alt="investoraa" />
-        <div>
-          <h1>Discover capital. Connect with investors. Raise smarter.</h1>
-          <p>Set up your workspace so search, pitch decks and your pipeline start from your company’s real details.</p>
-        </div>
-        <p style={{ fontSize: 13 }}>Investoraa is a research and organisation tool. It isn’t a broker or adviser and doesn’t guarantee introductions or funding.</p>
-      </div>
+      <BrandPanel energy={step === 2 ? 1 : 0}>Set up your workspace so search, pitch decks and your pipeline start from your company’s real details.</BrandPanel>
       <div className="onboard__form">
-        <div style={{ maxWidth: 520 }}>
+        <motion.div key={step} initial={step === 1 && !draft.companyName && !draft.workspaceName ? false : { opacity: 0, x: step === 2 ? 24 : -24 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }} style={{ maxWidth: 520 }}>
           <div className="steps" aria-hidden><i data-on="true" /><i data-on={step === 2} /></div>
           <p className="muted">Step {step} of 2</p>
           <h2 style={{ fontSize: 22, margin: '4px 0 6px' }}>{step === 1 ? 'Create your workspace' : 'Tell us about the raise'}</h2>
@@ -92,7 +88,7 @@ export function Onboarding() {
               <Button variant="ghost" icon="ChevronLeft" style={{ marginTop: 8 }} onClick={() => setStep(1)}>Back</Button>
             </>
           )}
-        </div>
+        </motion.div>
       </div>
     </div>
   )
@@ -187,7 +183,7 @@ export function IntegrationsPage() {
   return (
     <div className="page" style={{ maxWidth: 1000 }}>
       <div className="page-head"><div><h1>Integrations</h1><div className="page-head__sub">Providers are connected on the server, never in the browser. None are configured yet.</div></div></div>
-      <div className="grid grid-2">
+      <Reveal className="grid grid-2">
         {PROVIDERS.map((p) => (
           <div key={p.name} className="card" style={{ padding: 16, display: 'flex', gap: 12 }}>
             <span className="empty__icon" style={{ margin: 0, width: 40, height: 40 }}><Icon name={p.icon} /></span>
@@ -198,7 +194,7 @@ export function IntegrationsPage() {
             </div>
           </div>
         ))}
-      </div>
+      </Reveal>
       <div style={{ marginTop: 14 }}><Notice icon="Shield">To connect a provider, add its keys to the server environment (see <code>.env.example</code>). Keys must never be placed in browser code.</Notice></div>
     </div>
   )
@@ -225,11 +221,11 @@ export function BillingPage() {
           {usage.map(([l, n]) => <div key={l} className="bar-row" style={{ gridTemplateColumns: '1fr auto' }}><span>{l}</span><span className="num">{n}</span></div>)}
         </div></div>
       </div>
-      <div className="grid grid-4" style={{ marginTop: 14 }}>
+      <Reveal className="grid grid-4" style={{ marginTop: 14 }}>
         {[['Starter', 'Limited searches and saved prospects, one workspace, basic decks.'], ['Founder', 'Higher search and AI quotas, CRM, deck exports, data rooms.'], ['Team', 'Multiple members, shared lists, roles and collaboration.'], ['Organisation', 'Custom seats, advanced permissions, negotiated data terms.']].map(([n, d]) => (
           <div key={n} className="card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 6 }}><strong>{n}</strong><p className="muted">{d}</p><span className="muted" style={{ marginTop: 'auto' }}>Pricing to be confirmed</span></div>
         ))}
-      </div>
+      </Reveal>
     </div>
   )
 }

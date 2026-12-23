@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { motion } from 'motion/react'
 import { Icon, Menu, MenuItem, toast } from './ui'
 import { AddBusinessModal } from './AddBusiness'
 import type { IconName } from './icons.generated'
@@ -58,6 +59,7 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate: () =>
 
   const link = (it: Item) => (
     <a key={it.label} href={it.href} className="nav-link" aria-current={it.match(route) ? 'page' : undefined} onClick={onNavigate} title={it.label}>
+      {it.match(route) && <motion.span layoutId="nav-pill" className="nav-pill" aria-hidden style={{ borderRadius: 7 }} transition={{ type: 'spring', stiffness: 520, damping: 42 }} />}
       <Icon name={it.icon} size={18} />
       <span>{it.label}</span>
       {!!it.count && <span className="count" aria-label={`${it.count} ${it.label === 'Tasks' ? 'open' : 'unread'}`}>{it.count > 99 ? '99+' : it.count}</span>}
@@ -65,7 +67,7 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate: () =>
   )
 
   return (
-    <nav className="sidebar" aria-label="Main">
+    <motion.nav layoutScroll className="sidebar" aria-label="Main">
       <a href="#/overview" className="sidebar__logo" onClick={onNavigate} aria-label="Investoraa home">
         <img className="full" src="/brand/investoraa-logo-white.png" alt="investoraa" />
         <img className="mark" src="/brand/investoraa-mark-white.png" alt="" />
@@ -138,6 +140,6 @@ export function Sidebar({ route, onNavigate }: { route: Route; onNavigate: () =>
           <span className="account__name">{profile?.ownerName || 'You'}</span>
         </div>
       )}
-    </nav>
+    </motion.nav>
   )
 }

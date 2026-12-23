@@ -102,7 +102,7 @@ export function ProfileDrawer({ id, onClose }: { id: string; onClose: () => void
     const url = `${location.origin}${location.pathname}#/search?tab=${entity}&open=${id}`
     try { await navigator.clipboard.writeText(url); toast('Profile link copied') } catch { toast('Could not copy — your browser blocked clipboard access', 'error') }
   }
-  const sub = entity === 'investors' ? (record as Investor).type : entity === 'companies' ? (record as Company).sector : (record as Person).title
+  const sub = entity === 'investors' ? (record as Investor).type ?? 'Investor' : entity === 'companies' ? (record as Company).sector : (record as Person).title
   return (
     <>
       <Drawer label={`${record.name} profile`} onClose={onClose}
@@ -111,7 +111,7 @@ export function ProfileDrawer({ id, onClose }: { id: string; onClose: () => void
           <div style={{ minWidth: 0 }}>
             <h2 style={{ fontSize: 18 }}>{record.name}</h2>
             <div className="muted" style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 3, flexWrap: 'wrap' }}>
-              <span>{sub}</span><span aria-hidden>·</span><Icon name="MapPoint" size={13} /><span>{record.city}, {record.country}</span>
+              <span>{sub}</span><span aria-hidden>·</span><Icon name="MapPoint" size={13} /><span>{[record.city, record.country].filter(Boolean).join(', ') || 'Location not stated'}</span>
             </div>
           </div>
         </div>}
@@ -122,7 +122,7 @@ export function ProfileDrawer({ id, onClose }: { id: string; onClose: () => void
           <Button icon="Link" variant="ghost" onClick={copyLink}>Copy link</Button>
         </>}>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
-          <DemoBadge />
+          {record.provenance.source === 'Demo seed' ? <DemoBadge /> : <Badge tone="blue" icon="Globe">Web via Exa · not verified</Badge>}
           {onLists.map((n) => <Badge key={n} tone="blue" icon="Smartlist">{n}</Badge>)}
           {inPipeline && <Badge tone="blue" icon="Pipeline">In pipeline</Badge>}
         </div>
@@ -131,7 +131,16 @@ export function ProfileDrawer({ id, onClose }: { id: string; onClose: () => void
         {entity === 'people' && <PersonBody p={record as Person} />}
         <div className="section-title">Source</div>
         <dl className="kv">
-          <dt>Source</dt><dd>{record.provenance.source} (fictional sample record)</dd>
+          {record.provenance.source === 'Demo seed' ? (
+            <><dt>Source</dt><dd>Demo seed (fictional sample record)</dd></>
+          ) : (
+            <>
+              <dt>Source</dt><dd>Exa web search · <a href={record.provenance.sourceUrl} target="_blank" rel="noreferrer">{record.provenance.sourceUrl.replace(/^https?:\/\//, '')} <Icon name="ExternalLink" size={13} /></a></dd>
+              <dt>Retrieved</dt><dd>{date(record.provenance.retrievedAt)}</dd>
+              {record.provenance.publishedDate && <><dt>Page dated</dt><dd>{date(record.provenance.publishedDate)}</dd></>}
+              <dt>How it was made</dt><dd className="muted">Fields were read from the page above automatically. Check them on the source before relying on them.</dd>
+            </>
+          )}
           <dt>Last verified</dt><dd><NA /></dd>
         </dl>
       </Drawer>
@@ -151,23 +160,27 @@ function InvestorBody({ i }: { i: Investor }) {
       <div className="section-title">Investment thesis</div>
       <dl className="kv">
         <dt>Stated thesis</dt><dd>{i.thesis ?? <NA />}</dd>
-        <dt>Stages</dt><dd className="tag-list">{i.stages.map((s) => <span className="tag" key={s}>{s}</span>)}</dd>
-        <dt>Sectors</dt><dd className="tag-list">{i.sectors.map((s) => <span className="tag" key={s}>{s}</span>)}</dd>
-        <dt>Geography</dt><dd>{i.region}</dd>
-        <dt>Cheque range</dt><dd className="num">{chequeRange(i.chequeMin, i.chequeMax)} {i.currency}</dd>
+        <dt>Stages</dt><dd className="tag-list">{i.stages.length ? i.stages.map((s) => <span className="tag" key={s}>{s}</span>) : <NA />}</dd>
+        <dt>Sectors</dt><dd className="tag-list">{i.sectors.length ? i.sectors.map((s) => <span className="tag" key={s}>{s}</span>) : <NA />}</dd>
+        <dt>Geography</dt><dd>{i.region ?? <NA />}</dd>
+        <dt>Cheque range</dt><dd className="num">{i.chequeMin == null && i.chequeMax == null ? <NA /> : `${chequeRange(i.chequeMin, i.chequeMax)} ${i.currency}`}</dd>
       </dl>
       <div className="section-title">Fund</div>
       <dl className="kv">
         <dt>Fund size</dt><dd className="num">{i.fundSize ? money(i.fundSize) : <NA />}</dd>
         <dt>Last investment</dt><dd>{i.lastFundingDate ? date(i.lastFundingDate) : <NA />}</dd>
         <dt>Website</dt><dd><Link href={i.website} /></dd>
-        <dt>Verified contact</dt><dd><NA /> <span className="muted">— needs an enrichment provider</span></dd>
+        {i.publicEmail && <><dt>Published email</dt><dd><a href={`mailto:${i.publicEmail}`}>{i.publicEmail}</a> <span className="muted">— as printed on their page</span></dd></>}
+        <dt>Verified contact</dt><dd><NA /> <span className="muted">— needs a contact-enrichment provider</span></dd>
       </dl>
       <div className="section-title">Portfolio ({i.portfolio.length})</div>
       {i.portfolio.length ? (
         <table className="table" style={{ border: '1px solid var(--border-default)', borderRadius: 8 }}>
           <thead><tr><th>Company</th><th>Round</th><th>Date</th></tr></thead>
-          <tbody>{i.portfolio.map((p) => <tr key={p.companyId} onClick={() => navigate(`/search?tab=companies&open=${p.companyId}`)}><td className="col-name">{p.companyName}</td><td>{p.round}</td><td className="num">{date(p.date)}</td></tr>)}</tbody>
+          <tbody>{i.portfolio.map((p) => {
+            const known = !p.companyId.startsWith('web_')
+            return <tr key={p.companyId} style={known ? undefined : { cursor: 'default' }} onClick={known ? () => navigate(`/search?tab=companies&open=${p.companyId}`) : undefined}><td className="col-name">{p.companyName}</td><td>{p.round ?? <NA />}</td><td className="num">{p.date ? date(p.date) : <NA />}</td></tr>
+          })}</tbody>
         </table>
       ) : <p className="na">No portfolio investments on record.</p>}
       <div className="section-title">Team ({team.length})</div>

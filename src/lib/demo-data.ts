@@ -155,7 +155,7 @@ for (const inv of investors) for (const p of inv.portfolio) {
   const co = companies.find((c) => c.id === p.companyId)!
   const existing = co.funding.find((f) => f.round === p.round)
   if (existing) existing.investorIds.push(inv.id)
-  else co.funding.push({ round: p.round, amount: Math.round((inv.chequeMin + rand() * (inv.chequeMax - inv.chequeMin)) / 1e4) * 1e4, date: p.date, investorIds: [inv.id] })
+  else co.funding.push({ round: p.round!, amount: Math.round((inv.chequeMin! + rand() * (inv.chequeMax! - inv.chequeMin!)) / 1e4) * 1e4, date: p.date!, investorIds: [inv.id] }) // seeded portfolio items always have both
 }
 for (const c of companies) c.funding.sort((a, b) => b.date.localeCompare(a.date))
 
@@ -170,7 +170,7 @@ while (people.length < 72) {
   if (atInvestor) {
     const inv = pick(investors); orgId = inv.id; orgName = inv.name
     role = inv.type === 'Angel' ? 'Angel' : pick(['Partner', 'Principal', 'Associate'] as PersonRole[])
-    loc = { city: inv.city, country: inv.country, region: inv.region }
+    loc = { city: inv.city, country: inv.country, region: inv.region! } // seeded investors always have a region
   } else {
     const co = pick(companies); orgId = co.id; orgName = co.name
     role = pick(['Founder', 'Operator'] as PersonRole[])
@@ -187,7 +187,12 @@ while (people.length < 72) {
 
 export const DEMO = { investors, companies, people }
 
+let webLookup: (id: string) => Investor | undefined = () => undefined
+/** The store registers how to find investors that came from live web search. */
+export function setWebLookup(fn: (id: string) => Investor | undefined) { webLookup = fn }
+
 export function findEntity(id: string): { entity: 'investors'; record: Investor } | { entity: 'companies'; record: Company } | { entity: 'people'; record: Person } | null {
+  if (id.startsWith('web_')) { const w = webLookup(id); return w ? { entity: 'investors', record: w } : null }
   const i = investors.find((x) => x.id === id); if (i) return { entity: 'investors', record: i }
   const c = companies.find((x) => x.id === id); if (c) return { entity: 'companies', record: c }
   const p = people.find((x) => x.id === id); if (p) return { entity: 'people', record: p }

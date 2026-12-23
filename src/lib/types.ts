@@ -20,22 +20,29 @@ export type Sector = (typeof SECTORS)[number]
 export const PERSON_ROLES = ['Partner', 'Principal', 'Associate', 'Angel', 'Founder', 'Operator'] as const
 export type PersonRole = (typeof PERSON_ROLES)[number]
 
-/** Where a record came from. Every seeded record is demo data, never verified. */
-export type Provenance = { source: 'Demo seed'; verified: false; lastVerified: null }
+/**
+ * Where a record came from. Seeded records are demo data. Web records were found by
+ * Exa on a public page and their fields extracted from it: useful, but not verified.
+ */
+export type Provenance =
+  | { source: 'Demo seed'; verified: false; lastVerified: null }
+  | { source: 'Exa web search'; verified: false; lastVerified: null; sourceUrl: string; retrievedAt: string; publishedDate: string | null }
 
-export type PortfolioItem = { companyId: string; companyName: string; round: Stage; date: string }
+/** round and date are null when the source doesn't say. */
+export type PortfolioItem = { companyId: string; companyName: string; round: Stage | null; date: string | null }
 
 export type Investor = {
   id: string
   name: string
-  type: InvestorType
+  /** null when the source page doesn't say. */
+  type: InvestorType | null
   city: string
   country: string
-  region: Region
+  region: Region | null
   stages: Stage[]
   sectors: Sector[]
-  chequeMin: number
-  chequeMax: number
+  chequeMin: number | null
+  chequeMax: number | null
   currency: 'USD'
   description: string
   thesis: string | null
@@ -44,6 +51,8 @@ export type Investor = {
   lastFundingDate: string | null
   fundSize: number | null
   hasVerifiedContact: false
+  /** A general contact email the investor publishes on its own page. Never guessed. */
+  publicEmail?: string | null
   provenance: Provenance
 }
 

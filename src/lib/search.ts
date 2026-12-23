@@ -42,17 +42,17 @@ export function applyFilters(entity: EntityType, rows: Entity[], query: string, 
   return rows.filter((row) => {
     if (inList && !inList.has(row.id)) return false
     if (!matchesQuery(haystack(row, entity), query)) return false
-    if (f.regions.length && !f.regions.includes(row.region)) return false
+    if (f.regions.length && (!row.region || !f.regions.includes(row.region))) return false
     if (entity === 'investors') {
       const i = row as Investor
       if (ctx.excluded.includes(i.id) || f.exclude.includes(i.id)) return false
       if (include.length && !include.some((n) => norm(i.name).includes(n))) return false
-      if (f.investorTypes.length && !f.investorTypes.includes(i.type)) return false
+      if (f.investorTypes.length && (!i.type || !f.investorTypes.includes(i.type))) return false
       if (f.stages.length && !f.stages.some((s) => i.stages.includes(s))) return false
       if (f.sectors.length && !f.sectors.some((s) => i.sectors.includes(s))) return false
       // Cheque range overlap: the investor's range must intersect the requested range.
-      if (f.chequeMin != null && i.chequeMax < f.chequeMin) return false
-      if (f.chequeMax != null && i.chequeMin > f.chequeMax) return false
+      if (f.chequeMin != null && (i.chequeMax ?? i.chequeMin ?? -1) < f.chequeMin) return false
+      if (f.chequeMax != null && (i.chequeMin ?? i.chequeMax ?? Infinity) > f.chequeMax) return false
       if (f.portfolio.trim() && !i.portfolio.some((p) => norm(p.companyName).includes(norm(f.portfolio.trim())))) return false
       if (f.hasWebsite && !i.website) return false
       if (f.hasThesis && !i.thesis) return false
@@ -88,7 +88,7 @@ export function sortRows(entity: EntityType, rows: Entity[], sort: SortState): E
   if (!sort) return rows
   const get = (r: Entity): string | number => {
     const v = (r as Record<string, unknown>)[sort.key]
-    if (entity === 'investors' && sort.key === 'cheque') return (r as Investor).chequeMax
+    if (entity === 'investors' && sort.key === 'cheque') return (r as Investor).chequeMax ?? -1
     if (sort.key === 'location') return `${r.country} ${r.city}`
     if (Array.isArray(v)) return v.length
     if (v == null) return sort.dir === 'asc' ? '￿' : ''

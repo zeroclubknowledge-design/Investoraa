@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { motion, MotionConfig } from 'motion/react'
+import { useSmoothScroll } from './motion/util'
 import { Sidebar } from './components/Sidebar'
 import { Button, Empty, Toasts } from './components/ui'
 import { useRoute, navigate } from './lib/router'
@@ -20,6 +22,10 @@ const TITLES: Record<string, string> = {
 }
 
 export default function App() {
+  return <MotionConfig reducedMotion="user"><Gate /></MotionConfig>
+}
+
+function Gate() {
   const auth = useAuth()
   if (auth.status === 'signed-out') return <><AuthPage notice={auth.notice} /><Toasts /></>
   if (auth.status === 'recovery') return <><NewPasswordPage /><Toasts /></>
@@ -31,11 +37,9 @@ function Shell() {
   const route = useRoute()
   const hasProfile = useStore((s) => !!s.profile)
   const [expanded, setExpanded] = useState(false)
-  const scroller = useRef<HTMLDivElement>(null)
   const [p0, p1] = route.path
 
   useEffect(() => { document.title = `${TITLES[p0] ?? 'Investoraa'} · Investoraa` }, [p0])
-  useEffect(() => { scroller.current?.scrollTo(0, 0) }, [p0, p1])
 
   if (!hasProfile) return <><Onboarding /><Toasts /></>
 
@@ -66,10 +70,27 @@ function Shell() {
           <Button iconOnly icon="Menu" aria-label="Open navigation" onClick={() => setExpanded(true)} />
           <img src="/brand/investoraa-logo-white.png" alt="investoraa" />
         </div>
-        <div className="main__scroll" ref={scroller}>{page}</div>
+        <PageArea page={page} area={p0} view={`${p0}/${p1 ?? ''}`} />
       </main>
       <TabletToggle expanded={expanded} onToggle={() => setExpanded((e) => !e)} />
       <Toasts />
+    </div>
+  )
+}
+
+/** Scroll area. Moving to another section settles in quickly; filters and drawers never re-trigger it. */
+function PageArea({ page, area, view }: { page: React.ReactNode; area: string; view: string }) {
+  const scroller = useRef<HTMLDivElement>(null)
+  const content = useRef<HTMLDivElement>(null)
+  // Pipeline keeps its place when a card's drawer opens over it.
+  useSmoothScroll(scroller, content, area === 'pipeline' ? area : view)
+  const first = useRef(true)
+  useEffect(() => { first.current = false }, [])
+  return (
+    <div className="main__scroll" ref={scroller}>
+      <div ref={content}>
+        <motion.div key={area} initial={first.current ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}>{page}</motion.div>
+      </div>
     </div>
   )
 }

@@ -1,11 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Select } from '../components/Select'
 import { createPortal } from 'react-dom'
 import { Badge, Button, Confirm, Empty, Icon, Menu, MenuItem, Modal, Notice, toast } from '../components/ui'
 import { deleteDeck, logActivity, saveDeck, uid, useStore } from '../lib/store'
+import { SlideView } from '../components/SlideView'
 import { money, relative } from '../lib/format'
 import { navigate } from '../lib/router'
 import { SLIDE_TYPES, type CompanyProfile, type Deck, type DeckTheme, type Slide, type SlideType } from '../lib/types'
+
+const Presenter = lazy(() => import('../motion/Presenter'))
 
 const ph = (what: string) => `[Add ${what}]`
 
@@ -102,28 +105,6 @@ function NewDeckModal({ profile, onClose }: { profile: CompanyProfile | null; on
   )
 }
 
-/** Renders slide text, highlighting "[Add …]" prompts so gaps are never mistaken for content. */
-function Rich({ text }: { text: string }) {
-  const parts = text.split(/(\[Add [^\]]+\])/g)
-  return <>{parts.map((p, i) => (p.startsWith('[Add ') ? <span className="placeholder" key={i}>{p}</span> : p))}</>
-}
-
-export function SlideView({ slide, theme, n, total, company }: { slide?: Slide; theme: DeckTheme; n?: number; total?: number; company?: string }) {
-  if (!slide) return <div className={`slide-canvas theme-${theme}`} />
-  return (
-    <div className={`slide-canvas theme-${theme}`}>
-      <div className="slide-kicker">{slide.type === 'Custom' ? '' : slide.type}</div>
-      <h2><Rich text={slide.title} /></h2>
-      <div className="slide-body"><Rich text={slide.body} /></div>
-      <div className="slide-foot">
-        {theme !== 'Light' ? <img src="/brand/investoraa-logo-white.png" alt="" /> : <span />}
-        <span>{company}</span>
-        {n != null && <span className="num">{n} / {total}</span>}
-      </div>
-    </div>
-  )
-}
-
 // ================= Deck editor =================
 export function DeckEditor({ id }: { id: string }) {
   const stored = useStore((s) => s.decks.find((d) => d.id === id))
@@ -132,6 +113,7 @@ export function DeckEditor({ id }: { id: string }) {
   const [cur, setCur] = useState(0)
   const [saved, setSaved] = useState<'saved' | 'saving'>('saved')
   const [preview, setPreview] = useState(false)
+  const closePreview = useCallback(() => setPreview(false), [])
   const [printing, setPrinting] = useState(false)
   const [confirmSlide, setConfirmSlide] = useState(false)
   const timer = useRef<number | undefined>(undefined)
@@ -231,36 +213,12 @@ export function DeckEditor({ id }: { id: string }) {
         </aside>
       </div>
 
-      {preview && <Presenter deck={deck} company={company} start={slides.indexOf(s)} onClose={() => setPreview(false)} />}
+      {preview && <Suspense fallback={null}><Presenter deck={deck} company={company} start={slides.indexOf(s)} onClose={closePreview} /></Suspense>}
       {confirmSlide && <Confirm title="Delete this slide?" onClose={() => setConfirmSlide(false)} onConfirm={remove}>“{s.title}” will be removed from the deck.</Confirm>}
       {printing && createPortal(
         <div className="print-root">{slides.map((x, i) => <SlideView key={x.id} slide={x} theme={deck.theme} n={i + 1} total={slides.length} company={company} />)}</div>,
         document.body,
       )}
     </div>
-  )
-}
-
-function Presenter({ deck, company, start, onClose }: { deck: Deck; company: string; start: number; onClose: () => void }) {
-  const [i, setI] = useState(start)
-  useEffect(() => {
-    const h = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-      if (e.key === 'ArrowRight' || e.key === ' ') setI((x) => Math.min(deck.slides.length - 1, x + 1))
-      if (e.key === 'ArrowLeft') setI((x) => Math.max(0, x - 1))
-    }
-    window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h)
-  }, [deck.slides.length, onClose])
-  return createPortal(
-    <div role="dialog" aria-modal="true" aria-label="Deck preview" style={{ position: 'fixed', inset: 0, background: '#08090D', zIndex: 95, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 14, padding: 20 }}>
-      <div style={{ width: 'min(1100px, 100%, calc((100vh - 120px) * 16 / 9))' }}><SlideView slide={deck.slides[i]} theme={deck.theme} n={i + 1} total={deck.slides.length} company={company} /></div>
-      <div style={{ display: 'flex', gap: 8 }}>
-        <Button icon="ChevronLeft" disabled={i === 0} onClick={() => setI(i - 1)}>Previous</Button>
-        <Button icon="ChevronRight" disabled={i === deck.slides.length - 1} onClick={() => setI(i + 1)}>Next</Button>
-        <Button icon="Close" onClick={onClose}>Close</Button>
-      </div>
-      {deck.slides[i].notes && <p style={{ color: '#A6A9BA', maxWidth: 700, textAlign: 'center' }}>{deck.slides[i].notes}</p>}
-    </div>,
-    document.body,
   )
 }

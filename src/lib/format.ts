@@ -8,7 +8,8 @@ export function money(n: number | null | undefined, currency = 'USD'): string {
 }
 const trim = (v: number) => (Math.round(v * 10) / 10).toString()
 
-export const chequeRange = (min: number, max: number) => `${money(min)} – ${money(max)}`
+export const chequeRange = (min: number | null, max: number | null) =>
+  min != null && max != null ? `${money(min)} – ${money(max)}` : min != null ? `From ${money(min)}` : max != null ? `Up to ${money(max)}` : 'Not available'
 
 export function date(iso: string | null | undefined): string {
   if (!iso) return 'Not available'

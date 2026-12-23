@@ -81,7 +81,7 @@ export function SmartlistDetail({ id }: { id: string }) {
   const exportCsv = () => {
     download(`${list.name.replace(/\W+/g, '-').toLowerCase()}.csv`, toCsv(list.items.map((i) => {
       const r = findEntity(i.entityId)?.record
-      return { name: r?.name ?? i.entityId, type: ENTITY_LABEL[i.entity].one, location: r ? `${r.city}, ${r.country}` : '', priority: i.priority, fit_reason: i.fitReason, notes: i.notes, added: i.addedAt.slice(0, 10), source: 'Demo seed (unverified)' }
+      return { name: r?.name ?? i.entityId, type: ENTITY_LABEL[i.entity].one, location: r ? [r.city, r.country].filter(Boolean).join(", ") : '', priority: i.priority, fit_reason: i.fitReason, notes: i.notes, added: i.addedAt.slice(0, 10), source: 'Demo seed (unverified)' }
     })))
     toast(`Exported ${list.items.length} records`)
   }
@@ -122,7 +122,7 @@ export function SmartlistDetail({ id }: { id: string }) {
                   <td className="col-check" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${r?.name}`} checked={sel.has(i.entityId)} onChange={() => setSel((s) => { const n = new Set(s); if (n.has(i.entityId)) n.delete(i.entityId); else n.add(i.entityId); return n })} style={{ accentColor: 'var(--brand-electric)', width: 16, height: 16 }} /></td>
                   <td className="col-name"><span className="name-cell">{r && <Mono id={r.id} name={r.name} />}<span>{r?.name ?? 'Record unavailable'}</span></span></td>
                   <td>{ENTITY_LABEL[i.entity].one}</td>
-                  <td>{r ? `${r.city}, ${r.country}` : '—'}</td>
+                  <td>{r ? [r.city, r.country].filter(Boolean).join(", ") || "—" : "—"}</td>
                   <td onClick={(e) => e.stopPropagation()}><Select className="select" style={{ height: 28, width: 100 }} aria-label="Priority" value={i.priority} onChange={(e) => updateSmartlistItem(list.id, i.entityId, { priority: e.target.value as Priority })}>{['High', 'Medium', 'Low'].map((p) => <option key={p}>{p}</option>)}</Select></td>
                   <td style={{ maxWidth: 280 }}>{i.fitReason || <span className="na">Add a reason</span>}</td>
                   <td className="num">{date(i.addedAt)}</td>

@@ -1,28 +1,36 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { motion } from 'motion/react'
 import { Select } from '../components/Select'
 import { Badge, Button, DemoBadge, Drawer, Empty, Icon, Menu, MenuItem, Modal, Mono, Notice, toast, useDebounced } from '../components/ui'
 import { AddToListModal, ENTITY_LABEL, ProfileDrawer, pipelineToast } from '../components/entity'
 import { activeFilterCount, applyFilters, datasetFor, parseRequest, sortRows } from '../lib/search'
-import { excludeInvestors, onBusinessSwitch, restoreExcluded, saveSearch, setColumns, useStore } from '../lib/store'
+import { excludeInvestors, onBusinessSwitch, rememberInvestors, restoreExcluded, saveSearch, setColumns, useStore } from '../lib/store'
+import { liveAvailable, searchLive } from '../lib/live'
 import { navigate, type Route } from '../lib/router'
 import { chequeRange, date, download, money, toCsv } from '../lib/format'
 import {
   EMPTY_FILTERS, INVESTOR_TYPES, PERSON_ROLES, REGIONS, SECTORS, STAGES,
   type Company, type Entity, type EntityType, type Filters, type Investor, type Person, type Region, type SortState,
 } from '../lib/types'
-import { DEMO } from '../lib/demo-data'
+import { DEMO, findEntity } from '../lib/demo-data'
 import type { IconName } from '../components/icons.generated'
 
 // ---------- columns ----------
 type Col = { key: string; label: string; sort?: string; render: (r: Entity) => ReactNode; csv: (r: Entity) => string | number | null; num?: boolean }
-const loc = (r: Entity) => `${r.city}, ${r.country}`
+const loc = (r: Entity) => [r.city, r.country].filter(Boolean).join(', ') || '—'
 const tags = (a: string[], max = 2) => <span className="tag-list" style={{ flexWrap: 'nowrap' }}>{a.slice(0, max).map((x) => <span className="tag" key={x}>{x}</span>)}{a.length > max && <span className="muted">+{a.length - max}</span>}</span>
 const web = (u: string | null) => u ? <a href={u} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{u.replace(/^https?:\/\//, '')}</a> : <span className="na">—</span>
-const source = () => <span className="muted">Demo seed · not verified</span>
+const source = (r: Entity) => {
+  const p = r.provenance
+  if (p.source === 'Demo seed') return <span className="muted">Demo seed · not verified</span>
+  let host = p.sourceUrl; try { host = new URL(p.sourceUrl).hostname.replace(/^www\./, '') } catch { /* keep url */ }
+  return <span className="muted">Web via Exa · <a href={p.sourceUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{host}</a> · {date(p.retrievedAt)}</span>
+}
+const sourceCsv = (r: Entity) => r.provenance.source === 'Demo seed' ? 'Demo seed (unverified)' : `Exa web search (unverified): ${r.provenance.sourceUrl}, retrieved ${r.provenance.retrievedAt.slice(0, 10)}`
 
 const COLUMNS: Record<EntityType, Col[]> = {
   investors: [
-    { key: 'type', label: 'Investor type', sort: 'type', render: (r) => (r as Investor).type, csv: (r) => (r as Investor).type },
+    { key: 'type', label: 'Investor type', sort: 'type', render: (r) => (r as Investor).type ?? <span className="na">—</span>, csv: (r) => (r as Investor).type },
     { key: 'location', label: 'Location', sort: 'location', render: loc, csv: loc },
     { key: 'stages', label: 'Stages', render: (r) => tags((r as Investor).stages), csv: (r) => (r as Investor).stages.join('; ') },
     { key: 'sectors', label: 'Sectors', render: (r) => tags((r as Investor).sectors), csv: (r) => (r as Investor).sectors.join('; ') },
@@ -30,7 +38,7 @@ const COLUMNS: Record<EntityType, Col[]> = {
     { key: 'portfolio', label: 'Portfolio', sort: 'portfolio', render: (r) => { const p = (r as Investor).portfolio; return p.length ? `${p.length} · ${p.slice(0, 2).map((x) => x.companyName).join(', ')}` : <span className="na">—</span> }, csv: (r) => (r as Investor).portfolio.map((p) => p.companyName).join('; ') },
     { key: 'lastFundingDate', label: 'Last investment', sort: 'lastFundingDate', num: true, render: (r) => (r as Investor).lastFundingDate ? date((r as Investor).lastFundingDate) : <span className="na">—</span>, csv: (r) => (r as Investor).lastFundingDate },
     { key: 'website', label: 'Website', render: (r) => web((r as Investor).website), csv: (r) => (r as Investor).website },
-    { key: 'source', label: 'Source / verified', render: source, csv: () => 'Demo seed (unverified)' },
+    { key: 'source', label: 'Source / verified', render: source, csv: sourceCsv },
   ],
   companies: [
     { key: 'sector', label: 'Sector', sort: 'sector', render: (r) => (r as Company).sector, csv: (r) => (r as Company).sector },
@@ -40,7 +48,7 @@ const COLUMNS: Record<EntityType, Col[]> = {
     { key: 'description', label: 'Description', render: (r) => (r as Company).description, csv: (r) => (r as Company).description },
     { key: 'investors', label: 'Known investors', render: (r) => { const n = new Set((r as Company).funding.flatMap((f) => f.investorIds)).size; return n || <span className="na">—</span> }, csv: (r) => new Set((r as Company).funding.flatMap((f) => f.investorIds)).size },
     { key: 'website', label: 'Website', render: (r) => web((r as Company).website), csv: (r) => (r as Company).website },
-    { key: 'source', label: 'Source / verified', render: source, csv: () => 'Demo seed (unverified)' },
+    { key: 'source', label: 'Source / verified', render: source, csv: sourceCsv },
   ],
   people: [
     { key: 'title', label: 'Title', sort: 'title', render: (r) => (r as Person).title, csv: (r) => (r as Person).title },
@@ -49,12 +57,16 @@ const COLUMNS: Record<EntityType, Col[]> = {
     { key: 'location', label: 'Location', sort: 'location', render: loc, csv: loc },
     { key: 'profileUrl', label: 'Public profile', render: (r) => web((r as Person).profileUrl), csv: (r) => (r as Person).profileUrl },
     { key: 'contact', label: 'Business contact', render: () => <span className="na">Unverified</span>, csv: () => '' },
-    { key: 'source', label: 'Source / verified', render: source, csv: () => 'Demo seed (unverified)' },
+    { key: 'source', label: 'Source / verified', render: source, csv: sourceCsv },
   ],
 }
 
 // ---------- per-tab search state (survives navigating to a profile or away) ----------
-type TabState = { query: string; filters: Filters; draft: Filters | null; sort: SortState; page: number; size: number }
+type LiveRun = { key: string; ids: string[]; at: string }
+type TabState = { query: string; filters: Filters; draft: Filters | null; sort: SortState; page: number; size: number; source?: 'live' | 'demo'; live?: LiveRun | null }
+/** The part of a search that Exa sees. Smartlist and exclusion filters apply afterwards, locally. */
+const liveKey = (q: string, f: Filters) => JSON.stringify([q.trim(), f.regions, f.investorTypes, f.stages, f.sectors, f.chequeMin, f.chequeMax, f.portfolio.trim(), f.include])
+const hasCriteria = (q: string, f: Filters) => !!(q.trim() || f.regions.length || f.investorTypes.length || f.stages.length || f.sectors.length || f.chequeMin != null || f.chequeMax != null || f.portfolio.trim() || f.include.length)
 const fresh = (): TabState => ({ query: '', filters: structuredClone(EMPTY_FILTERS), draft: null, sort: null, page: 1, size: 25 })
 const SS_KEY = 'investoraa.search.v1'
 const memory: Record<EntityType, TabState> = (() => {
@@ -86,6 +98,13 @@ export function SearchPage({ route }: { route: Route }) {
   const [aiOpen, setAiOpen] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const [typed, setTyped] = useState(st.query)
+  const [liveOn, setLiveOn] = useState(false)
+  useEffect(() => { void liveAvailable().then(setLiveOn) }, [])
+  const isLive = tab === 'investors' && liveOn && st.source !== 'demo'
+  const webInvestors = useStore((s) => s.webInvestors)
+  const [liveBusy, setLiveBusy] = useState(false)
+  const [liveError, setLiveError] = useState<string | null>(null)
+  const liveSeq = useRef(0)
 
   // Switch tabs: restore that tab's state.
   useEffect(() => { setSt(memory[tab]); setTyped(memory[tab].query); setSelected(new Set()); setFilterOpen(null) }, [tab])
@@ -104,19 +123,38 @@ export function SearchPage({ route }: { route: Route }) {
   }, [savedId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const debounced = useDebounced(typed, 250)
-  useEffect(() => { if (debounced !== st.query) setSt((s) => ({ ...s, query: debounced, page: 1 })) }, [debounced]) // eslint-disable-line react-hooks/exhaustive-deps
-  const runNow = () => setSt((s) => ({ ...s, query: typed, page: 1 }))
-  const loading = typed !== st.query
+  // Demo data filters as you type. Live search costs a request, so it runs only on Search / Enter / Apply.
+  useEffect(() => { if (!isLive && debounced !== st.query) setSt((s) => ({ ...s, query: debounced, page: 1 })) }, [debounced]) // eslint-disable-line react-hooks/exhaustive-deps
+  const runNow = () => { if (isLive && typed === st.query) setSt((s) => ({ ...s, live: null })); setSt((s) => ({ ...s, query: typed, page: 1 })) }
+  const loading = isLive ? liveBusy : typed !== st.query
 
-  const all = datasetFor(tab)
+  // Run a live search whenever the Exa-facing criteria change.
+  const wantKey = liveKey(st.query, st.filters)
+  useEffect(() => {
+    if (!isLive || !hasCriteria(st.query, st.filters) || st.live?.key === wantKey) return
+    const seq = ++liveSeq.current
+    setLiveBusy(true); setLiveError(null); setSelected(new Set())
+    searchLive(st.query, st.filters).then((r) => {
+      if (seq !== liveSeq.current) return
+      rememberInvestors(r.results)
+      setSt((s) => ({ ...s, page: 1, live: { key: wantKey, ids: r.results.map((x) => x.id), at: r.retrievedAt } }))
+    }).catch((e: Error) => { if (seq === liveSeq.current) setLiveError(e.message) })
+      .finally(() => { if (seq === liveSeq.current) setLiveBusy(false) })
+  }, [isLive, wantKey, st.live?.key]) // eslint-disable-line react-hooks/exhaustive-deps
+  const setSource = (src: 'live' | 'demo') => { liveSeq.current++; setLiveBusy(false); setLiveError(null); setSelected(new Set()); setSt((s) => ({ ...s, source: src, query: typed, page: 1 })) }
+
+  const liveRows = useMemo(() => (st.live?.ids ?? []).map((id) => webInvestors[id]).filter(Boolean) as Investor[], [st.live, webInvestors])
+  const all = isLive ? liveRows : datasetFor(tab)
   const [retry, setRetry] = useState(0)
   const { results, error } = useMemo(() => {
     try {
-      return { results: sortRows(tab, applyFilters(tab, all, st.query, st.filters, { now: new Date(), smartlists, excluded }), st.sort), error: null as string | null }
+      // Live rows were already matched by Exa: only smartlist and exclusions apply here.
+      const f = isLive ? { ...structuredClone(EMPTY_FILTERS), smartlistId: st.filters.smartlistId, exclude: st.filters.exclude } : st.filters
+      return { results: sortRows(tab, applyFilters(tab, all, isLive ? '' : st.query, f, { now: new Date(), smartlists, excluded }), st.sort), error: null as string | null }
     } catch (e) {
       return { results: [] as Entity[], error: e instanceof Error ? e.message : 'Search failed' }
     }
-  }, [tab, all, st.query, st.filters, st.sort, smartlists, excluded, retry])
+  }, [tab, all, isLive, st.query, st.filters, st.sort, smartlists, excluded, retry])
 
   const pages = Math.max(1, Math.ceil(results.length / st.size))
   const page = Math.min(st.page, pages)
@@ -135,7 +173,7 @@ export function SearchPage({ route }: { route: Route }) {
     const recs = results.filter((r) => ids.includes(r.id))
     const csv = toCsv(recs.map((r) => ({ name: r.name, ...Object.fromEntries(COLUMNS[tab].map((c) => [c.label, c.csv(r)])) })))
     download(`investoraa-${tab}-${new Date().toISOString().slice(0, 10)}.csv`, csv)
-    toast(`Exported ${recs.length} demo record${recs.length === 1 ? '' : 's'} to CSV`)
+    toast(`Exported ${recs.length} ${isLive ? 'web' : 'demo'} record${recs.length === 1 ? '' : 's'} to CSV`)
   }
   const exclude = (ids: string[]) => {
     excludeInvestors(ids); setSelected(new Set())
@@ -160,8 +198,9 @@ export function SearchPage({ route }: { route: Route }) {
         <div className="tabs" role="tablist" aria-label="Entity">
           {(['investors', 'companies', 'people'] as EntityType[]).map((t) => (
             <button key={t} role="tab" className="tab" aria-selected={t === tab} onClick={() => navigate(`/search?tab=${t}`)}>
+              {t === tab && <motion.span layoutId="search-tab" className="tab-pill" aria-hidden style={{ borderRadius: 999 }} transition={{ type: 'spring', stiffness: 520, damping: 42 }} />}
               <Icon name={t === 'investors' ? 'Investors' : t === 'companies' ? 'Buildings' : 'Users'} size={15} />
-              {ENTITY_LABEL[t].many}<span className="tab__count num">{counts[t]} demo</span>
+              {ENTITY_LABEL[t].many}<span className="tab__count num">{t === 'investors' && liveOn && (t === tab ? st.source : memory.investors.source) !== 'demo' ? 'Live' : `${counts[t]} demo`}</span>
             </button>
           ))}
         </div>
@@ -170,7 +209,7 @@ export function SearchPage({ route }: { route: Route }) {
           <form className="search-box" role="search" onSubmit={(e) => { e.preventDefault(); runNow() }}>
             <Icon name="Search" size={16} />
             <input ref={inputRef} className="input" type="search" value={typed} onChange={(e) => setTyped(e.target.value)}
-              placeholder={tab === 'investors' ? 'Search names, sectors, portfolio, locations…' : tab === 'companies' ? 'Search companies, sectors, locations…' : 'Search names, titles, organisations…'}
+              placeholder={isLive ? 'Describe investors, e.g. “climate funds backing African startups”' : tab === 'investors' ? 'Search names, sectors, portfolio, locations…' : tab === 'companies' ? 'Search companies, sectors, locations…' : 'Search names, titles, organisations…'}
               aria-label={`Search ${tab}`} />
             {typed && <Button className="search-box__clear" variant="ghost" size="sm" iconOnly icon="Close" aria-label="Clear search" onClick={() => { setTyped(''); setSt((s) => ({ ...s, query: '', page: 1 })) }} />}
           </form>
@@ -265,15 +304,29 @@ export function SearchPage({ route }: { route: Route }) {
         </div>
       ) : (
         <div className="results-bar" aria-live="polite">
-          {loading ? <span>Searching…</span> : <span className="num">{results.length === 0 ? 'No results' : `Showing ${(page - 1) * st.size + 1}–${Math.min(page * st.size, results.length)} of ${results.length} ${ENTITY_LABEL[tab].many}`}</span>}
-          <DemoBadge />
+          {loading ? <span>{isLive ? 'Searching the web…' : 'Searching…'}</span> : <span className="num">{results.length === 0 ? 'No results' : `Showing ${(page - 1) * st.size + 1}–${Math.min(page * st.size, results.length)} of ${results.length} ${isLive ? 'found' : ENTITY_LABEL[tab].many}`}</span>}
+          {isLive ? <Badge tone="blue" icon="Globe">Live web · via Exa · not verified</Badge> : <DemoBadge />}
+          {tab === 'investors' && liveOn && (
+            <div className="seg" role="group" aria-label="Data source">
+              <button type="button" aria-pressed={isLive} onClick={() => setSource('live')}><Icon name="Globe" size={14} />Live web</button>
+              <button type="button" aria-pressed={!isLive} onClick={() => setSource('demo')}><Icon name="Documents" size={14} />Demo data</button>
+            </div>
+          )}
           {tab === 'investors' && excluded.length > 0 && <Button size="sm" variant="ghost" icon="Eye" onClick={() => { restoreExcluded(excluded); toast('Excluded investors restored') }}>Show {excluded.length} excluded</Button>}
           <Button size="sm" variant="ghost" icon="Bookmark" style={{ marginLeft: 'auto' }} onClick={() => setSaveOpen(true)}>Save search</Button>
         </div>
       )}
 
       <div className="table-wrap" style={{ marginTop: 8 }}>
-        {error ? (
+        {isLive && liveError && !liveBusy ? (
+          <Empty icon="Danger" title="Live search didn’t work" action={<Button icon="Refresh" onClick={() => setSt((s) => ({ ...s, live: null }))}>Retry</Button>}>{liveError}</Empty>
+        ) : isLive && !liveBusy && !st.live && !hasCriteria(st.query, st.filters) ? (
+          <Empty icon="Globe" title="Search the web for investors" action={<div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
+            {['Seed fintech funds in Nigeria', 'Climate pre-seed investors in Europe', 'Angel networks for healthtech'].map((ex) => (
+              <Button key={ex} size="sm" onClick={() => { setTyped(ex); setSt((s) => ({ ...s, query: ex, page: 1 })) }}>{ex}</Button>
+            ))}
+          </div>}>Describe who you’re looking for, or set filters, then press Search. Investoraa finds investors’ own public pages through Exa and pulls out their focus, stages, cheque sizes and portfolio. Fields a page doesn’t state are left blank.</Empty>
+        ) : error ? (
           <Empty icon="Danger" title="Search failed" action={<Button icon="Refresh" onClick={() => setRetry((n) => n + 1)}>Retry</Button>}>{error}</Empty>
         ) : (
           <table className="table" aria-busy={loading}>
@@ -310,7 +363,12 @@ export function SearchPage({ route }: { route: Route }) {
             </tbody>
           </table>
         )}
-        {!loading && !error && results.length === 0 && (
+        {!loading && !error && results.length === 0 && isLive && st.live && !liveError && (
+          <Empty title="No investors found" action={<Button onClick={() => { setTyped(''); setSt((s) => ({ ...s, query: '', filters: structuredClone(EMPTY_FILTERS), page: 1, live: null })) }}>Start a new search</Button>}>
+            Exa didn’t find investor pages matching this. Try broader wording or fewer filters.
+          </Empty>
+        )}
+        {!loading && !error && results.length === 0 && !isLive && (
           <Empty title={`No ${ENTITY_LABEL[tab].many} match`} action={<Button onClick={() => { setTyped(''); setSt((s) => ({ ...s, query: '', filters: structuredClone(EMPTY_FILTERS), page: 1 })) }}>Clear search and filters</Button>}>
             Try fewer filters or a broader keyword. Only {counts[tab]} demo records are loaded until a data provider is connected.
           </Empty>
@@ -379,7 +437,7 @@ function ActiveChips({ entity, query, filters: f, smartlists, onChange, onClearA
   if (f.lastFunding !== 'any') chips.push({ label: f.lastFunding === 'custom' ? `Invested ${f.fundedFrom || '…'} → ${f.fundedTo || '…'}` : `Invested ${f.lastFunding.replace('-', '–')} months ago`, remove: () => onChange({ ...f, lastFunding: 'any', fundedFrom: '', fundedTo: '' }) })
   if (f.portfolio.trim()) chips.push({ label: `Portfolio: ${f.portfolio}`, remove: () => onChange({ ...f, portfolio: '' }) })
   f.include.forEach((n) => chips.push({ label: `Include: ${n}`, remove: () => onChange({ ...f, include: f.include.filter((x) => x !== n) }) }))
-  f.exclude.forEach((id) => chips.push({ label: `Exclude: ${DEMO.investors.find((i) => i.id === id)?.name ?? id}`, remove: () => onChange({ ...f, exclude: f.exclude.filter((x) => x !== id) }) }))
+  f.exclude.forEach((id) => chips.push({ label: `Exclude: ${findEntity(id)?.record.name ?? id}`, remove: () => onChange({ ...f, exclude: f.exclude.filter((x) => x !== id) }) }))
   if (f.hasWebsite) chips.push({ label: entity === 'people' ? 'Has public profile' : 'Has website', remove: () => onChange({ ...f, hasWebsite: false }) })
   if (f.hasThesis) chips.push({ label: 'Has public thesis', remove: () => onChange({ ...f, hasThesis: false }) })
   if (f.hasPortfolio) chips.push({ label: 'Has portfolio', remove: () => onChange({ ...f, hasPortfolio: false }) })
@@ -453,7 +511,7 @@ function FilterPanel({ entity, applied, draft, focus, query, onDraft, onApply, o
               {investorMatches(excludeText).map((i) => (
                 <button key={i.id} className="menu__item" onClick={() => { set({ exclude: [...new Set([...draft.exclude, i.id])] }); setExcludeText('') }}><Icon name="EyeClosed" size={15} />{i.name}</button>
               ))}
-              {draft.exclude.length > 0 && <div className="chips">{draft.exclude.map((id) => <span className="chip" key={id}>{DEMO.investors.find((i) => i.id === id)?.name}<button aria-label="Remove exclusion" onClick={() => set({ exclude: draft.exclude.filter((x) => x !== id) })}><Icon name="Close" size={14} /></button></span>)}</div>}
+              {draft.exclude.length > 0 && <div className="chips">{draft.exclude.map((id) => <span className="chip" key={id}>{findEntity(id)?.record.name ?? id}<button aria-label="Remove exclusion" onClick={() => set({ exclude: draft.exclude.filter((x) => x !== id) })}><Icon name="Close" size={14} /></button></span>)}</div>}
               <small className="muted">Exclusions win when a name is both included and excluded.</small>
             </FSec>
             <FSec open={open} setOpen={setOpen} id="funding" title="Funding" count={(draft.chequeMin != null ? 1 : 0) + (draft.chequeMax != null ? 1 : 0) + (draft.lastFunding !== 'any' ? 1 : 0)}>

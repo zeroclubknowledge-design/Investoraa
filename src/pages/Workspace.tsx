@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { Select } from '../components/Select'
 import { Badge, Button, Confirm, Empty, Icon, Menu, MenuItem, Modal, Notice, toast } from '../components/ui'
 import { TaskModal } from '../components/entity'
@@ -7,9 +7,14 @@ import {
 } from '../lib/store'
 import { date, relative, today } from '../lib/format'
 import { navigate } from '../lib/router'
-import { DEMO } from '../lib/demo-data'
+import { findEntity } from '../lib/demo-data'
+import { StatNumber } from '../motion/StatNumber'
 import { PIPELINE_STAGES, type ActivityType, type InteractionLog, type Priority } from '../lib/types'
 import type { IconName } from '../components/icons.generated'
+
+const PipelineFlow = lazy(() => import('../motion/PipelineFlow'))
+const SectorBubbles = lazy(() => import('../motion/SectorBubbles'))
+const LottieIcon = lazy(() => import('../motion/LottieIcon'))
 
 export const ACT_ICON: Record<ActivityType, IconName> = {
   stage: 'Pipeline', note: 'Pen', task: 'Checklist', smartlist: 'Smartlist', search: 'Bookmark', deck: 'Deck', dataroom: 'DataRoom', interaction: 'Chat', workspace: 'Case',
@@ -25,6 +30,15 @@ export function OverviewPage() {
   const active = s.opportunities.filter((o) => o.stage !== 'Passed / inactive' && o.stage !== 'Committed / closed')
   const byStage = PIPELINE_STAGES.map((st) => ({ st, n: s.opportunities.filter((o) => o.stage === st).length }))
   const maxStage = Math.max(1, ...byStage.map((b) => b.n))
+  const passed = byStage[byStage.length - 1].n
+  // Everyone at a stage or beyond it has got that far.
+  const flow = byStage.slice(0, -1).map((b, i, all) => ({ label: b.st, now: b.n, reached: all.slice(i).reduce((n, x) => n + x.n, 0) }))
+  const sectorMap = new Map<string, string[]>()
+  new Set([...s.smartlists.flatMap((l) => l.items.map((i) => i.entityId)), ...s.opportunities.map((o) => o.investorId)]).forEach((id) => {
+    const f = findEntity(id)
+    if (f?.entity === 'investors') f.record.sectors.forEach((x) => sectorMap.set(x, [...(sectorMap.get(x) ?? []), f.record.name]))
+  })
+  const sectors = [...sectorMap].map(([name, investors]) => ({ name, investors })).sort((a, b) => b.investors.length - a.investors.length)
 
   const readiness: { label: string; done: boolean; href: string }[] = [
     { label: 'Complete your company profile', done: !!(p.description && p.sector && p.stage && p.fundingTarget), href: '#/settings' },
@@ -58,11 +72,23 @@ export function OverviewPage() {
         ].map((c) => (
           <a key={c.label} href={c.href} className="card stat" style={{ color: 'inherit', textDecoration: 'none' }}>
             <div className="stat__label"><Icon name={c.icon} size={16} />{c.label}</div>
-            <div className="stat__value">{c.v}</div>
+            <div className="stat__value"><StatNumber id={`${p.companyName}/${c.label}`} value={c.v} /></div>
             {c.sub && <Badge tone="error" icon="Danger">{c.sub}</Badge>}
           </a>
         ))}
       </div>
+
+      <section className="card" style={{ marginTop: 14 }}>
+        <div className="card__head"><h2>Pipeline by stage</h2><span className="muted">{passed > 0 && `${passed} passed · `}<a href="#/pipeline">Open pipeline</a></span></div>
+        <div className="card__body">
+          {s.opportunities.length === 0 ? <Empty icon="Pipeline" title="No opportunities yet" action={<Button size="sm" onClick={() => navigate('/search?tab=investors')}>Find investors</Button>}>Add investors from search to start tracking conversations.</Empty> : (
+            <>
+              <div className="flow-wide"><Suspense fallback={<div style={{ height: 196 }} />}><PipelineFlow stages={flow} /></Suspense></div>
+              <div className="flow-narrow">{byStage.map((b) => <div className="bar-row" key={b.st}><span>{b.st}</span><span className="bar"><i style={{ width: `${(b.n / maxStage) * 100}%` }} /></span><span className="num">{b.n}</span></div>)}</div>
+            </>
+          )}
+        </div>
+      </section>
 
       <div className="grid grid-3" style={{ marginTop: 14, alignItems: 'start' }}>
         <section className="card">
@@ -74,10 +100,10 @@ export function OverviewPage() {
           </div>
         </section>
         <section className="card">
-          <div className="card__head"><h2>Pipeline by stage</h2><a className="muted" href="#/pipeline">Open</a></div>
+          <div className="card__head"><h2>What your investors back</h2><a className="muted" href="#/smartlists">Smartlists</a></div>
           <div className="card__body">
-            {s.opportunities.length === 0 ? <Empty icon="Pipeline" title="No opportunities yet" action={<Button size="sm" onClick={() => navigate('/search?tab=investors')}>Find investors</Button>}>Add investors from search to start tracking conversations.</Empty>
-              : byStage.map((b) => <div className="bar-row" key={b.st}><span>{b.st}</span><span className="bar"><i style={{ width: `${(b.n / maxStage) * 100}%` }} /></span><span className="num">{b.n}</span></div>)}
+            {sectors.length === 0 ? <Empty icon="Smartlist" title="No saved investors yet">Save investors to a smartlist or your pipeline to see which sectors you’re covering.</Empty>
+              : <Suspense fallback={<div style={{ height: 270 }} />}><SectorBubbles sectors={sectors} /></Suspense>}
           </div>
         </section>
         <section className="card">
@@ -134,7 +160,9 @@ export function TasksPage() {
         {(['open', 'done', 'all'] as const).map((v) => <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>{v === 'open' ? `Open (${tasks.filter((t) => !t.done).length})` : v === 'done' ? 'Completed' : 'All'}</button>)}
       </div>
       <div className="table-wrap" style={{ maxHeight: 'none', minHeight: 0 }}>
-        {list.length === 0 ? <Empty icon="Checklist" title={view === 'done' ? 'Nothing completed yet' : 'No open tasks'} action={<Button icon="Plus" onClick={() => setCreating(true)}>New task</Button>}>Create tasks from here or from any investor profile.</Empty> : (
+        {list.length === 0 && view === 'open' && tasks.length > 0 ? (
+          <div className="empty"><Suspense fallback={<div style={{ height: 72 }} />}><LottieIcon name="done" size={72} /></Suspense><h3>All done</h3><p>Every task is completed.</p><Button icon="Plus" onClick={() => setCreating(true)}>New task</Button></div>
+        ) : list.length === 0 ? <Empty icon="Checklist" title={view === 'done' ? 'Nothing completed yet' : 'No open tasks'} action={<Button icon="Plus" onClick={() => setCreating(true)}>New task</Button>}>Create tasks from here or from any investor profile.</Empty> : (
           <table className="table">
             <thead><tr><th className="col-check"><span className="sr-only">Done</span></th><th>Task</th><th>Related</th><th>Priority</th><th>Due</th><th className="col-actions"><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>{list.map((t) => (
@@ -235,7 +263,7 @@ export function InboxPage() {
         ))) : (interactions.length === 0 ? <Empty icon="Chat" title="No interactions logged" action={<Button icon="Plus" onClick={() => setLogging(true)}>Log interaction</Button>}>Record an email, call or meeting with an investor.</Empty> : interactions.map((i) => (
           <div className="feed__item" key={i.id}>
             <span className="feed__dot"><Icon name={i.channel === 'Email' ? 'Letter' : i.channel === 'Meeting' ? 'Calendar' : 'Chat'} size={14} /></span>
-            <span className="feed__text"><strong>{i.channel}</strong>{i.investorId && <> · {DEMO.investors.find((x) => x.id === i.investorId)?.name}</>}<br /><span style={{ color: 'var(--text-2)' }}>{i.summary}</span></span>
+            <span className="feed__text"><strong>{i.channel}</strong>{i.investorId && <> · {findEntity(i.investorId)?.record.name}</>}<br /><span style={{ color: 'var(--text-2)' }}>{i.summary}</span></span>
             <span className="feed__time">{date(i.at)}</span>
             <Button size="sm" variant="ghost" iconOnly icon="Trash" aria-label="Delete interaction" onClick={() => { deleteInteraction(i.id); toast('Interaction removed') }} />
           </div>
@@ -265,7 +293,7 @@ function LogModal({ investorIds, onClose }: { investorIds: string[]; onClose: ()
       <label className="field"><span>Investor</span>
         <Select className="select" value={investorId} onChange={(e) => setInvestorId(e.target.value)}>
           <option value="">Not linked</option>
-          {investorIds.map((id) => <option key={id} value={id}>{DEMO.investors.find((x) => x.id === id)?.name}</option>)}
+          {investorIds.map((id) => <option key={id} value={id}>{findEntity(id)?.record.name}</option>)}
         </Select>
         <small>Only investors in your pipeline are listed.</small>
       </label>

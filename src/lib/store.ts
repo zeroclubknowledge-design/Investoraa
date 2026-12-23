@@ -8,9 +8,9 @@
 import { useRef, useSyncExternalStore } from 'react'
 import type {
   Activity, ActivityType, CompanyProfile, DataRoom, Deck, InteractionLog, Notification, Opportunity, PipelineStage,
-  SavedSearch, Smartlist, SmartlistItem, Task, EntityType, Priority,
+  SavedSearch, Smartlist, SmartlistItem, Task, EntityType, Priority, Investor,
 } from './types'
-import { findEntity } from './demo-data'
+import { findEntity, setWebLookup } from './demo-data'
 import { supabase } from './supabase'
 
 export type WorkspaceState = {
@@ -27,6 +27,8 @@ export type WorkspaceState = {
   interactions: InteractionLog[]
   excluded: string[]
   columns: Record<string, string[]>
+  /** Investors found by live web search, kept so smartlists, pipeline and profiles can show them. */
+  webInvestors: Record<string, Investor>
 }
 
 const LEGACY_KEY = 'investoraa.workspace.v1'
@@ -34,7 +36,7 @@ const KEY = 'investoraa.businesses.v2'
 
 export const initialState = (): WorkspaceState => ({
   version: 1, profile: null, savedSearches: [], smartlists: [], opportunities: [], activities: [], tasks: [],
-  notifications: [], decks: [], dataRooms: [], interactions: [], excluded: [], columns: {},
+  notifications: [], decks: [], dataRooms: [], interactions: [], excluded: [], columns: {}, webInvestors: {},
 })
 
 /**
@@ -262,6 +264,25 @@ export function deleteActiveBusiness(): string[] {
   emit()
   return fileIds
 }
+
+// ---------- live web records ----------
+const WEB_CAP = 600
+/** Keeps web-search investors in the active business. Records on a list or in the pipeline are never dropped. */
+export function rememberInvestors(list: Investor[]) {
+  if (!list.length) return
+  setState((s) => {
+    const all = { ...s.webInvestors }
+    list.forEach((i) => { all[i.id] = i })
+    const ids = Object.keys(all)
+    if (ids.length > WEB_CAP) {
+      const keep = new Set([...s.smartlists.flatMap((l) => l.items.map((x) => x.entityId)), ...s.opportunities.map((o) => o.investorId), ...list.map((i) => i.id)])
+      const drop = ids.filter((id) => !keep.has(id)).sort((a, b) => (all[a].provenance as { retrievedAt?: string }).retrievedAt!.localeCompare((all[b].provenance as { retrievedAt?: string }).retrievedAt!))
+      drop.slice(0, ids.length - WEB_CAP).forEach((id) => { delete all[id] })
+    }
+    return { ...s, webInvestors: all }
+  })
+}
+setWebLookup((id) => state.webInvestors[id])
 
 const subscribe = (cb: () => void) => { listeners.add(cb); return () => { listeners.delete(cb) } }
 

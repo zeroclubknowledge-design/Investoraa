@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type ButtonHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
+import { AnimatePresence, motion } from 'motion/react'
+import { useExit } from '../motion/util'
 import { ICONS, type IconName } from './icons.generated'
 import { initials, monoTone } from '../lib/format'
 
@@ -92,11 +94,14 @@ function useFocusTrap(ref: React.RefObject<HTMLElement | null>) {
 
 export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
+  const back = useRef<HTMLDivElement>(null)
   useEscape(onClose)
   useFocusTrap(ref)
+  useExit(back, 'overlay')
+  useExit(ref, 'modal')
   return createPortal(
     <>
-      <div className="overlay" onClick={onClose} />
+      <div className="overlay" ref={back} onClick={onClose} />
       <div className={['modal', wide && 'modal--wide'].filter(Boolean).join(' ')} role="dialog" aria-modal="true" aria-label={title} ref={ref} tabIndex={-1}>
         <div className="modal__head"><h2>{title}</h2><Button variant="ghost" size="sm" iconOnly icon="Close" aria-label="Close" onClick={onClose} style={{ marginLeft: 'auto' }} /></div>
         <div className="modal__body">{children}</div>
@@ -109,11 +114,14 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
 
 export function Drawer({ label, onClose, head, children, footer }: { label: string; onClose: () => void; head: ReactNode; children: ReactNode; footer?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
+  const back = useRef<HTMLDivElement>(null)
   useEscape(onClose)
   useFocusTrap(ref)
+  useExit(back, 'overlay')
+  useExit(ref, 'drawer')
   return createPortal(
     <>
-      <div className="overlay" onClick={onClose} />
+      <div className="overlay" ref={back} onClick={onClose} />
       <aside className="drawer" role="dialog" aria-modal="true" aria-label={label} ref={ref} tabIndex={-1}>
         <div className="drawer__head">{head}<Button variant="ghost" size="sm" iconOnly icon="Close" aria-label="Close" onClick={onClose} style={{ marginLeft: 'auto' }} /></div>
         <div className="drawer__body">{children}</div>
@@ -186,13 +194,17 @@ export function Toasts() {
   const list = useSyncExternalStore((cb) => { toastSubs.add(cb); return () => toastSubs.delete(cb) }, () => toasts)
   return (
     <div className="toasts" role="status" aria-live="polite">
+      <AnimatePresence mode="popLayout">
       {list.map((t) => (
-        <div key={t.id} className={`toast toast--${t.tone}`}>
+        <motion.div key={t.id} layout className={`toast toast--${t.tone}`}
+          initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6, transition: { duration: 0.14 } }}
+          transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}>
           <Icon name={t.tone === 'success' ? 'Check' : t.tone === 'error' ? 'Close' : t.tone === 'warning' ? 'Danger' : 'Info'} size={17} />
           <span>{t.text}</span>
           {t.action && <button onClick={() => { t.action!.run(); toasts = toasts.filter((x) => x.id !== t.id); toastSubs.forEach((s) => s()) }}>{t.action.label}</button>}
-        </div>
+        </motion.div>
       ))}
+      </AnimatePresence>
     </div>
   )
 }

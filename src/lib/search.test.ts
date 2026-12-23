@@ -36,7 +36,7 @@ describe('filters', () => {
   })
   it('cheque range uses overlap', () => {
     const r = applyFilters('investors', DEMO.investors, '', f({ chequeMin: 1_000_000, chequeMax: 2_000_000 }), ctx) as Investor[]
-    expect(r.every((i) => i.chequeMax >= 1_000_000 && i.chequeMin <= 2_000_000)).toBe(true)
+    expect(r.every((i) => i.chequeMax! >= 1_000_000 && i.chequeMin! <= 2_000_000)).toBe(true)
   })
   it('exclusions beat inclusions', () => {
     const target = DEMO.investors[0]

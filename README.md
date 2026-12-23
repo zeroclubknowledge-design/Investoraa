@@ -24,6 +24,14 @@ One-time setup:
 
 The anon key is designed to be public: the database rules above are what protect the data.
 
+## Live investor search (Exa)
+
+When the server has `EXA_API_KEY`, signed-in users get a **Live web / Demo data** switch on the Investors tab. A live search sends the keyword and filters to `api/investors/search` (a Vercel function; `npm run dev` runs it too). The function checks the user is signed in, asks Exa for up to 25 investor pages, and extracts each investor's type, location, stages, sectors, cheque range, fund size, thesis, portfolio and any contact email printed on the page. Fields a page doesn't state stay blank. Every record keeps its source URL and retrieval time and is labelled "not verified". Live records work with profiles, smartlists, the pipeline and CSV export, and are saved with the business.
+
+- Live searches run only on Search, Enter or Apply, never per keystroke, because each one costs Exa credits (about 2–4 cents for 25 results at Exa's published prices). Each user is limited to 20 searches per 10 minutes on each server instance.
+- Exa's search doesn't provide verified emails or phone numbers. Those need a contact-enrichment provider.
+- Setup: add `EXA_API_KEY` to `.env.local` locally, and in Vercel → Settings → Environment Variables. Never use a `VITE_` prefix for it: that would expose it in the browser.
+
 ## What works
 
 - **Onboarding**: create a workspace and company profile (2 steps, validated).
@@ -56,3 +64,28 @@ src/pages/      Search, Workspace, Lists, Pipeline, Decks, Rooms, Settings
 scripts/build-icons.mjs   regenerates icons from ../Sypda/spyda-client/Font
 public/brand/   logo assets cut from the supplied artwork
 ```
+
+## Motion and visuals
+
+Animated pieces live in `src/motion/`. Heavy libraries load only on the screen that uses them, everything follows the
+visitor's reduced-motion setting, and loops stop when off screen.
+
+| Library | Used for |
+| --- | --- |
+| three.js, React Three Fiber, Theatre.js | Capital network on sign-in and onboarding, and its intro timeline |
+| Typed.js (2.x) | Example searches on the sign-in panel |
+| Motion | Page changes, sidebar and tab highlights, pipeline cards, toasts, closing dialogs |
+| Lenis | Page scrolling |
+| Paper.js | Pipeline flow on Overview |
+| Matter.js | Sector bubbles on Overview |
+| Anime.js | Overview figures |
+| p5.js | Pitch-deck cover art |
+| Swiper, GSAP | Deck presenter |
+| PixiJS | Burst when an investor reaches "Committed / closed" |
+| lottie-web | Email-sent and all-tasks-done icons |
+| AOS | Reveals on Integrations and Billing |
+
+Kept out on purpose: Barba.js (it swaps server-rendered HTML pages, which would fight React for the page), Typed.js 3
+(GPL-3.0) and Theatre.js Studio (AGPL; only its runtime is used).
+
+`npm run demo` starts the app without accounts, saving to the browser only.
