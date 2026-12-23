@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type ButtonHTMLAttributes } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type ButtonHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { useExit } from '../motion/util'
@@ -145,12 +145,35 @@ export function Menu({ trigger, children, align = 'right', width }: { trigger: (
   const [open, setOpen] = useState(false)
   const wrap = useRef<HTMLDivElement>(null)
   const btn = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
   const close = () => { setOpen(false); btn.current?.focus() }
+  // The panel opens in the browser's top layer, so tables can't clip it, and is kept inside the screen on every side.
+  useLayoutEffect(() => {
+    const el = panel.current; const anchor = wrap.current
+    if (!open || !el || !anchor) return
+    el.showPopover?.()
+    const place = () => {
+      const gap = 10; const a = anchor.getBoundingClientRect()
+      const vw = document.documentElement.clientWidth; const vh = window.innerHeight
+      el.style.maxWidth = `${vw - gap * 2}px`
+      if (width == null) el.style.minWidth = `${Math.min(vw - gap * 2, Math.max(200, a.width))}px`
+      const w = el.offsetWidth; const h = el.scrollHeight + 2
+      const below = vh - a.bottom - gap - 4; const above = a.top - gap - 4
+      const up = h > below && above > below
+      el.style.maxHeight = `${Math.max(120, up ? above : below)}px`
+      const shown = Math.min(h, Math.max(120, up ? above : below))
+      el.style.left = `${Math.max(gap, Math.min(align === 'left' ? a.left : a.right - w, vw - w - gap))}px`
+      el.style.top = `${up ? a.top - 4 - shown : a.bottom + 4}px`
+    }
+    place()
+    window.addEventListener('resize', place); window.addEventListener('scroll', place, true)
+    return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true) }
+  }, [open, align, width])
   useEffect(() => {
     if (!open) return
     const onDown = (e: MouseEvent) => { if (!wrap.current?.contains(e.target as Node)) setOpen(false) }
     document.addEventListener('mousedown', onDown)
-    wrap.current?.querySelector<HTMLElement>('.menu__item')?.focus()
+    wrap.current?.querySelector<HTMLElement>('.menu__item')?.focus({ preventScroll: true })
     return () => document.removeEventListener('mousedown', onDown)
   }, [open])
   const onKey = (e: React.KeyboardEvent) => {
@@ -166,7 +189,7 @@ export function Menu({ trigger, children, align = 'right', width }: { trigger: (
   return (
     <div ref={wrap} style={{ position: 'relative', display: 'inline-flex' }} onKeyDown={onKey} onClick={(e) => e.stopPropagation()}>
       {trigger({ open, toggle: () => setOpen((o) => !o), ref: btn })}
-      {open && <div className="menu" role="menu" style={{ [align]: 0, top: 'calc(100% + 4px)', width }}>{children(close)}</div>}
+      {open && <div ref={panel} popover="manual" className="menu" role="menu" style={{ width }}>{children(close)}</div>}
     </div>
   )
 }
